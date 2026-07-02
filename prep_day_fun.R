@@ -13,7 +13,7 @@ library(readr)
 # 3. 
 
 # Find the data files
-files <- list.files(pattern = "json$", full.names = TRUE) # read about regular expressions
+files <- list.files(pattern = "json$", path='TEMPEST/', full.names = TRUE) # read about regular expressions
 message("Found ", length(files), " data files")
 results_list <- list()
 
