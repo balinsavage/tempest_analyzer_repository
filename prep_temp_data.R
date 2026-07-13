@@ -6,6 +6,7 @@ library(broom)
 library(ggplot2)
 library(readr)
 
+
 # Soil probe documentation: https://stevenswater.com/products/hydraprobe/
 
 
@@ -19,6 +20,7 @@ options(fluxfinder.quiet = TRUE) # so as to not print a million things in the co
 for(f in files) {
   message("Reading ", f)
   results_list[[f]] <- ffi_read_LIsmartchamber(f, concentrations = FALSE) |> 
+    # (auto drops err != 0 rows)
     # convert to tibble and down-select columns to make it easier to work with
     as_tibble() |> 
     select(Collar = label, TIMESTAMP, ch4_F_o, starts_with("soilp"), co2_F_o)
@@ -27,7 +29,7 @@ for(f in files) {
 
 results <- bind_rows(results_list)
 
-# clean up cols, map sensor labels to treatments and collars, drop rows where err != 0 bc they mess up the data
+# clean up cols, map sensor labels to treatments and collars 
 mapping <- read_csv('mapping.csv',show_col_types = FALSE)
 temp <- results |> 
   mutate(Collar = as.integer(Collar)) |>
@@ -36,26 +38,139 @@ temp <- results |>
 
 
 # Outliers 1: gets rid of impossible measurements (e.g. negative co2 flux, co2 flux > 100, etc.)
+
+message(paste('Removed', temp |> filter(co2_F_o < 0 | co2_F_o >100) |> nrow() ,
+              'impossible Co2 flux(es) greater than', 100, 'or less than', 0))
 temp <- temp |> filter(co2_F_o > 0 & co2_F_o < 100) 
- 
-temp <- temp |> filter(ch4_F_o > -30 & ch4_F_o < 10)
+
+message(paste('Removed', temp |> filter(ch4_F_o < -20 | ch4_F_o > 10) |> nrow() ,
+              'impossible Ch4 flux(es) greater than', 10, 'or less than', -20))
+temp <- temp |> filter(ch4_F_o > -20 & ch4_F_o < 10)
 
 # Outliers 2: statistically improbable values using median absolute deviation, returns logical vector
 is_outlier <- function(x) {
-  modz <- 0.6745*(x-median(x))/abs(median(x - median(x)))
-  outliers <- modz > 3.5
+  x <- as.numeric(unlist(x))
+  modz <- 0.6745*(x-median(x))/median(abs(x - median(x)))
+  outliers <-abs(modz) > 3.5
   for(i in 1:length(outliers)){if(is.na(outliers[i])){outliers[i] <- FALSE}}
   return(outliers)
 }
+temp <- temp |> mutate(co2_outliers = is_outlier(co2_F_o))
+temp <- temp |> mutate(ch4_outliers = is_outlier(ch4_F_o))
 
-# Soil moisture vs Methane Flux producing logarithmic relationship (R^2 of 0.48)
-temp %>%
+
+# The plots get increasingly more specific as you go further down General trends > Specific things
+# MAKE SURE ANY TIME YOU SEE A MODEL BEFORE THE GGPLOT TO RUN THE MODEL AS WELL TO UPDATE THE
+# SUBTITLE SUMMARY OF THE LM
+
+# Basic plot of Co2 Flux over time with shaded region representing flooding occurring (outliers excluded)
+temp |> 
+  filter(!co2_outliers) |> 
+  ggplot(aes(TIMESTAMP,co2_F_o)) + 
+  geom_rect (ymin = -Inf, ymax = Inf, xmin = ymd_hms('2026-06-08 6:00:00'), xmax = ymd_hms('2026-06-11 17:00:00'),
+             fill = '#F5E7A4', alpha = 0.03, color = 'black', linewidth = 0.5) +
+  geom_point(aes(color = Plot)) + 
+  theme_linedraw() +
+  labs(x = 'Time', y = 'CO2 Flux')
+
+
+
+# Both fluxes in relation to temperature
+model <- lm(co2_F_o ~ exp(soilp_t), data = temp |> filter(!co2_outliers))
+temp |> filter(!co2_outliers) |> ggplot(aes(soilp_t, co2_F_o)) + 
+  geom_point(color = 'black') + geom_smooth(method = lm, formula = y ~ exp(x), color = 'black') +
+  theme_light() + 
+  labs(x = 'Soil Temperature (C)', y = 'co2 Flux',
+    subtitle = paste('Linear model => ', round(as.double(model$coefficients[[1]]),3),
+                     'Temp +',round(as.double(model$coefficients[[2]]),3),
+                     '  R^2 =', round(summary(model)$r.squared,3)))
+
+# The graph above was probably not worth putting a linear model over but I did anyways
+
+model <- lm(ch4_F_o ~ soilp_t, data = temp |> filter(!ch4_outliers))
+temp |> filter(!ch4_outliers) |> ggplot(aes(soilp_t, ch4_F_o)) + 
+  geom_point(color = 'black') + geom_smooth(method = lm, color = 'black') +
+  theme_light() + 
+  labs(x = 'Soil Temperature (C)', y = 'ch4 Flux',
+       subtitle = paste('Linear model => ', round(as.double(model$coefficients[[1]]),3),
+                        'Temp +',round(as.double(model$coefficients[[2]]),3),
+                        '  R^2 =', round(summary(model)$r.squared,3)))
+
+# The R^2 of 0 displayed by the graph above does seem to be pretty accurate though
+
+# anything else you can think of or ask ben or smbdy what they think would be good to add before commit?
+
+# CH4 flux  vs temp in freshwater has strange bump at ~ 25 C, probably confounded by smth else though
+# to be fair, control has odd dip at ~ 25 C and saltwater has a peak there too, so I wonder if something
+# happened or if that's just random. Could methanogens be most productive at that temp? Considering that 
+# you only see this increase in flux in the flooded plots that would make sense (increased soil moisture)
+# also this graph looks really cool you should check it out
+
+temp |> 
+  filter(!ch4_outliers) |> 
+  ggplot(aes(soilp_t,ch4_F_o, color = Treatment)) + 
+  geom_point(alpha = 0.5) +
+  geom_rect(data = data.frame(Plot = "Freshwater" ,xmin = 23.5, xmax = 26, ymin = -0.6, ymax = 0.4),
+            aes(xmin = xmin, xmax = xmax, ymin = ymin, ymax = ymax),
+            fill = '#F5E7A4', inherit.aes = FALSE, linewidth = 1, color = 'black', alpha = 0.8) +
+  geom_rect(data = data.frame(Plot = "Control" ,xmin = 24.75, xmax = 27.25, ymin = -2.1, ymax = -1.1),
+            aes(xmin = xmin, xmax = xmax, ymin = ymin, ymax = ymax),
+            fill = '#F5E7A4', inherit.aes = FALSE, linewidth = 1, color = 'black', alpha = 0.8) +
+  geom_rect(data = data.frame(Plot = "Saltwater" ,xmin = 23, xmax = 25.5, ymin = -0.4, ymax = 0.6),
+            aes(xmin = xmin, xmax = xmax, ymin = ymin, ymax = ymax),
+            fill = '#F5E7A4', inherit.aes = FALSE, linewidth = 1, color = 'black', alpha = 0.8) +
+  geom_smooth(se = FALSE, linewidth = 1.5) +
+  xlab('Soil Temperature (C)') + ylab('Methane Flux') +
+  facet_wrap(~Plot) 
+
+# the same behavior is not really present in the co2 flux:
+temp |> 
+  filter(!co2_outliers) |>
+  ggplot(aes(soilp_t,co2_F_o, color = Treatment)) + 
+  geom_point(alpha = 0.5) +
+  geom_rect(data = data.frame(Plot = "Freshwater" ,xmin = 23, xmax = 25, ymin = 2.3, ymax = 8),
+            aes(xmin = xmin, xmax = xmax, ymin = ymin, ymax = ymax),
+            fill = '#F5E7A4', inherit.aes = FALSE, linewidth = 1, color = 'black', alpha = 0.8) +
+  geom_rect(data = data.frame(Plot = "Saltwater" ,xmin = 23, xmax = 27, ymin = 2.3, ymax = 3.7),
+            aes(xmin = xmin, xmax = xmax, ymin = ymin, ymax = ymax),
+            fill = '#FCCDC2', inherit.aes = FALSE, linewidth = 1, color = 'black', alpha = 0.8) +
+  geom_rect(data = data.frame(Plot = "Control" ,xmin = 25, xmax = 27, ymin = 7.6, ymax = 12),
+            aes(xmin = xmin, xmax = xmax, ymin = ymin, ymax = ymax),
+            fill = '#FCCDC2', inherit.aes = FALSE, linewidth = 1, color = 'black', alpha = 0.8) +
+  geom_smooth(se = FALSE, linewidth = 1.5) +
+  xlab('Soil Temperature (C)') + ylab('CO2 Flux') +
+  facet_wrap(~Plot) 
+
+# co2 in relation to moisture
+model <- lm(co2_F_o ~ log(soilp_m), data = temp |> filter(!co2_outliers))
+temp |> filter(!co2_outliers) |>
+  ggplot(aes(soilp_m,co2_F_o)) + geom_point() + 
+  labs(x = 'Soil Moisture' ,
+       y = 'Co2 Flux',
+       title = 'Possible Log Relationship',
+       subtitle = paste('Linear model => ', round(as.double(model$coefficients[[1]]),3),
+                        'ln(Moisture) +',round(as.double(model$coefficients[[2]]),3),
+                        '  R^2 =', round(summary(model)$r.squared,3))) +
+  theme(plot.subtitle = element_text(face = 'italic')) +
+  geom_smooth(method = lm, formula = y ~ log(x),linewidth = 1.5, color = 'red') +
+  theme_bw(base_size = 13)
+  
+
+
+# Soil moisture vs Methane Flux producing logarithmic relationship 
+#(R^2 of 0.48 when you do not exclude modified z-score outliers)
+
+model <- lm(ch4_F_o ~ log(soilp_m), data = temp |> filter(!ch4_outliers))
+temp |> filter(!ch4_outliers) |>
   ggplot(aes(soilp_m,ch4_F_o)) + 
-  geom_point() +
-  labs(x = 'Soil Moisture' , y = 'Methane Flux', title = 'Interesting Log Relationship') +
-  geom_smooth(method = lm, formula = y ~ log(x))
-
-# Equation and R^2 of the line of best fit
-mod <- lm(ch4_F_o ~ log(soilp_m), data = temp)
-summary(mod)
+  geom_point() + 
+  labs(x = 'Soil Moisture' ,
+       y = 'Methane Flux',
+       title = 'Interesting Log Relationship',
+       subtitle = paste('Linear model => ', round(as.double(model$coefficients[[1]]),3),
+                        'ln(Moisture) +',round(as.double(model$coefficients[[2]]),3),
+                        '  R^2 =', round(summary(model)$r.squared,3))) +
+  theme(plot.subtitle = element_text(face = 'italic')) +
+  geom_smooth(method = lm, formula = y ~ log(x),linewidth = 1.5, color = 'red') +
+  theme_bw(base_size = 13)
 
