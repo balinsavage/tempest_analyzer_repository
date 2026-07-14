@@ -1,0 +1,113 @@
+---
+title: "soilresp_analysis"
+author: "BS"
+date: "`r Sys.Date()`"
+output:
+  html_document:
+    toc: true
+    toc_float: true
+    code_folding: hide
+  word_document:
+    toc: true
+  pdf_document:
+    toc: true
+---
+
+
+```{r setup, include=FALSE}
+library(lubridate)
+library(tidyr)
+library(fluxfinder)
+library(dplyr)
+library(broom)
+library(ggplot2)
+library(readr)
+
+```
+
+# TEMPEST soil respiration analysis
+
+## Read data
+
+```{r read-data}
+
+# Find the data files
+files <- list.files(pattern = "json$", path='TEMPEST/', full.names = TRUE) 
+message("Found ", length(files), " data files")
+results_list <- list()
+
+options(fluxfinder.quiet = TRUE) # so as to not print a million things in the console
+
+for(f in files) {
+  message("Reading ", f)
+  results_list[[f]] <- ffi_read_LIsmartchamber(f, concentrations = FALSE) |> 
+    # (auto drops err != 0 rows)
+    # convert to tibble and down-select columns to make it easier to work with
+    as_tibble() |> 
+    select(Collar = label, TIMESTAMP, ch4_F_o, starts_with("soilp"), co2_F_o)
+}
+# now use bind_rows() to join everything together
+
+results <- bind_rows(results_list)
+```
+
+Main data frame is `r nrow(results)` rows and `r ncol(results)` columns.
+
+```{r data-cleanup}
+# clean up cols, map sensor labels to treatments and collars 
+mapping <- read_csv('mapping.csv', show_col_types = FALSE)
+temp <- results |> 
+  mutate(Collar = as.integer(Collar)) |>
+  left_join(mapping, by = 'Collar')
+```
+
+
+## Outlier identification
+
+```{r outliers}
+
+# Outliers 1: gets rid of impossible measurements (e.g. negative co2 flux, co2 flux > 100, etc.)
+
+message(paste('Removed', temp |> filter(co2_F_o < 0 | co2_F_o >100) |> nrow() ,
+              'impossible Co2 flux(es) greater than', 100, 'or less than', 0))
+temp <- temp |> filter(co2_F_o > 0 & co2_F_o < 100) 
+
+message(paste('Removed', temp |> filter(ch4_F_o < -20 | ch4_F_o > 10) |> nrow() ,
+              'impossible Ch4 flux(es) greater than', 10, 'or less than', -20))
+temp <- temp |> filter(ch4_F_o > -20 & ch4_F_o < 10)
+
+# Outliers 2: statistically improbable values using median absolute deviation, returns logical vector
+is_outlier <- function(x, THRESHOLD = 3.5) {
+  x <- as.numeric(unlist(x))
+  modz <- 0.6745 * (x-median(x)) / median(abs(x - median(x)))
+  outliers <- abs(modz) > THRESHOLD
+  for(i in 1:length(outliers)){if(is.na(outliers[i])){outliers[i] <- FALSE}}
+  return(outliers)
+}
+temp <- temp |> mutate(co2_outliers = is_outlier(co2_F_o))
+temp <- temp |> mutate(ch4_outliers = is_outlier(ch4_F_o))
+
+```
+
+## General plots
+
+```{r}
+# The plots get increasingly more specific as you go further down General trends > Specific things
+# MAKE SURE ANY TIME YOU SEE A MODEL BEFORE THE GGPLOT TO RUN THE MODEL AS WELL TO UPDATE THE
+# SUBTITLE SUMMARY OF THE LM
+
+# Basic plot of Co2 Flux over time with shaded region representing 
+# flooding occurring (outliers excluded)
+temp |> 
+  filter(!co2_outliers) |> 
+  ggplot(aes(TIMESTAMP,co2_F_o)) + 
+  geom_rect (ymin = -Inf, ymax = Inf, 
+             xmin = ymd_hms('2026-06-08 6:00:00'), 
+             xmax = ymd_hms('2026-06-11 17:00:00'),
+             fill = '#F5E7A4', alpha = 0.03, color = 'black', 
+             linewidth = 0.5) +
+  geom_point(aes(color = Plot)) + 
+  theme_linedraw() +
+  labs(x = 'Time', y = 'CO2 Flux')
+```
+

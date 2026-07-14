@@ -48,3 +48,9 @@ po/*~
 # RStudio Connect folder
 rsconnect/
 .Rproj.user
+
+# Final R Markdown products
+*.html
+
+# OS files
+.DS_Store
