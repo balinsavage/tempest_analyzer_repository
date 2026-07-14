@@ -52,7 +52,7 @@ is_outlier <- function(x) {
   x <- as.numeric(unlist(x))
   modz <- 0.6745*(x-median(x))/median(abs(x - median(x)))
   outliers <-abs(modz) > 3.5
-  for(i in 1:length(outliers)){if(is.na(outliers[i])){outliers[i] <- FALSE}}
+  outliers[is.na(outliers)] <- FALSE
   return(outliers)
 }
 temp <- temp |> mutate(co2_outliers = is_outlier(co2_F_o))
@@ -67,7 +67,7 @@ temp <- temp |> mutate(ch4_outliers = is_outlier(ch4_F_o))
 temp |> 
   filter(!co2_outliers) |> 
   ggplot(aes(TIMESTAMP,co2_F_o)) + 
-  geom_rect (ymin = -Inf, ymax = Inf, xmin = ymd_hms('2026-06-08 6:00:00'), xmax = ymd_hms('2026-06-11 17:00:00'),
+  geom_rect (ymin = -Inf, ymax = Inf, xmin = ymd_hms('2026-06-08 5:00:00'), xmax = ymd_hms('2026-06-11 17:00:00'),
              fill = '#F5E7A4', alpha = 0.03, color = 'black', linewidth = 0.5) +
   geom_point(aes(color = Plot)) + 
   theme_linedraw() +
@@ -98,7 +98,6 @@ temp |> filter(!ch4_outliers) |> ggplot(aes(soilp_t, ch4_F_o)) +
 
 # The R^2 of 0 displayed by the graph above does seem to be pretty accurate though
 
-# anything else you can think of or ask ben or smbdy what they think would be good to add before commit?
 
 # CH4 flux  vs temp in freshwater has strange bump at ~ 25 C, probably confounded by smth else though
 # to be fair, control has odd dip at ~ 25 C and saltwater has a peak there too, so I wonder if something
