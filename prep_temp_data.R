@@ -173,3 +173,19 @@ temp |> filter(!ch4_outliers) |>
   geom_smooth(method = lm, formula = y ~ log(x),linewidth = 1.5, color = 'red') +
   theme_bw(base_size = 13)
 
+
+
+
+# WIP PLOT showing mean co2 fluxes
+temp|> 
+  mutate(times = floor_date(TIMESTAMP,'hour')) |> 
+  group_by(times) |> 
+  summarise(mean(co2_F_o)) |> 
+  ungroup()  |>
+  mutate(floodtimes = 
+           as.character(ymd_hms('2026-06-08 5:00:00') < times & times < ymd_hms('2026-06-11 17:00:00'))) |> 
+  ggplot(aes(times,`mean(co2_F_o)`)) +
+  geom_boxplot(orientation = 'x',aes(group = floor_date(times, 'day'))) +
+  geom_point(size = 5, aes(color = floor_date(times,'day'), shape = floodtimes)) + 
+  labs(x = 'Date', y = 'Mean co2 flux per hour', color = 'Day', shape = 'Flooding active')
+
