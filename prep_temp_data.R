@@ -78,8 +78,6 @@ temp <- temp |> mutate(ch4_outliers = is_outlier(ch4_F_o))
 temp |> 
   filter(!co2_outliers) |> 
   ggplot(aes(TIMESTAMP,co2_F_o)) + 
-  geom_rect (ymin = -Inf, ymax = Inf, xmin = ymd_hms('2026-06-08 5:00:00'), xmax = ymd_hms('2026-06-11 17:00:00'),
-             fill = '#F5E7A4', alpha = 0.03, color = 'black', linewidth = 0.5) +
   geom_point(aes(color = Plot)) + 
   theme_linedraw() +
   labs(x = 'Time', y = 'CO2 Flux')
