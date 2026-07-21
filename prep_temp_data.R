@@ -1,4 +1,5 @@
 library(lubridate)
+library(tibble)
 library(tidyr)
 library(fluxfinder)
 library(dplyr)
@@ -19,22 +20,32 @@ options(fluxfinder.quiet = TRUE) # so as to not print a million things in the co
 
 for(f in files) {
   message("Reading ", f)
-  results_list[[f]] <- ffi_read_LIsmartchamber(f, concentrations = FALSE) |> 
+  results_list[[f]] <- ffi_read_LIsmartchamber(f) |> 
     # (auto drops err != 0 rows)
     # convert to tibble and down-select columns to make it easier to work with
     as_tibble() |> 
-    select(Collar = label, TIMESTAMP, ch4_F_o, starts_with("soilp"), co2_F_o)
-}
+    rename(Collar = label) |>
+    select( -remark, -Chamber,-InstrumentSerialNumber, -latitude, -longitude, -gps_hdop, -gps_sats, -TimeZone, -Version, -InstrumentModel)}
 # now use bind_rows() to join everything together
 
 results <- bind_rows(results_list)
 
-# clean up cols, map sensor labels to treatments and collars 
+# clean up cols, map sensor labels to treatments and collars
 mapping <- read_csv('mapping.csv',show_col_types = FALSE)
 temp <- results |> 
   mutate(Collar = as.integer(Collar)) |>
   left_join(mapping, by = 'Collar')
+  
+# 'manually' calculating co2 flux from concentration and pv=nrt
+temp <- temp |>
+  mutate(Area = Area/10000) |> 
+  mutate(co2_umol_m2 = ffi_ppm_to_umol(co2_C_o,ChamVolume/1000000,chamber_t,chamber_p*1000)/Area)
 
+co2_flux <- ffi_compute_fluxes(temp, group_column = 'Plot', time_column = 'TIMESTAMP', gas_column = 'co2_umol_m2', dead_band = 20)
+  
+  
+# add am/pm column
+temp <- temp |> mutate(ampm = if_else(as.integer(hour(TIMESTAMP))>12,'pm','am'))
 
 
 # Outliers 1: gets rid of impossible measurements (e.g. negative co2 flux, co2 flux > 100, etc.)
@@ -67,8 +78,6 @@ temp <- temp |> mutate(ch4_outliers = is_outlier(ch4_F_o))
 temp |> 
   filter(!co2_outliers) |> 
   ggplot(aes(TIMESTAMP,co2_F_o)) + 
-  geom_rect (ymin = -Inf, ymax = Inf, xmin = ymd_hms('2026-06-08 5:00:00'), xmax = ymd_hms('2026-06-11 17:00:00'),
-             fill = '#F5E7A4', alpha = 0.03, color = 'black', linewidth = 0.5) +
   geom_point(aes(color = Plot)) + 
   theme_linedraw() +
   labs(x = 'Time', y = 'CO2 Flux')
@@ -76,7 +85,7 @@ temp |>
 
 
 # Both fluxes in relation to temperature
-model <- lm(co2_F_o ~ exp(soilp_t), data = temp |> filter(!co2_outliers))
+model <- lm(co2_F_o ~ soilp_t, data = temp |> filter(!co2_outliers))
 temp |> filter(!co2_outliers) |> ggplot(aes(soilp_t, co2_F_o)) + 
   geom_point(color = 'black') + geom_smooth(method = lm, formula = y ~ exp(x), color = 'black') +
   theme_light() + 
