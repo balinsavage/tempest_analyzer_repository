@@ -22,6 +22,7 @@ library(fluxfinder)
 library(dplyr)
 library(broom)
 library(ggplot2)
+set_theme(theme_bw())
 library(readr)
 library(gt)
 # library(performance) KENDALL RECOMMENDED THIS YOU SHOULD CHECK IT OUT
@@ -71,6 +72,71 @@ temp <- temp |>
   
 ```
 
+## Manual flux example
+
+```{r}
+# Filter the data to a single observation: one day, one collar, one rep
+temp |> 
+  filter(as.Date(TIMESTAMP) == "2026-06-07", Collar == 2, ampm == "pm", RepNum == 1) |> 
+  mutate(time_secs = as.numeric(TIMESTAMP - min(TIMESTAMP))) ->
+  temp_0607_2pm_r1
+
+# Plot the example data
+ggplot(temp_0607_2pm_r1, aes(time_secs, co2)) + 
+  geom_point() + 
+  ggtitle("CO2 concentrations for 2026-06-07 PM collar 2 rep 1 ")
+
+# Compute a linear
+example_flux <- ffi_compute_fluxes(temp_0607_2pm_r1, 
+                                   group_column = NULL, 
+                                   time_column = "time_secs",
+                                   gas_column = "co2")
+message("Example linear flux is ", example_flux$lin_flux.estimate)
+
+if(!is.na(example_flux$HM81_flux.estimate)) {
+  message("Note that in this case the 'HM81_flux.estimate' is not NA")
+  message("This implies that the observations are nonlinear")
+  message("Does this make sense from what you see in the graph?")
+}
+
+ggplot(temp_0607_2pm_r1, aes(time_secs, co2)) + 
+  geom_point(color = "grey") + 
+  geom_abline(slope = example_flux$lin_flux.estimate, 
+           intercept = mean(temp_0607_2pm_r1$co2[1:2])) +
+  ggtitle("CO2 concentrations plus fitted flux for 2026-06-07 PM collar 2 rep 1 ")
+```
+
+Let's try different `dead_band` settings and see how that 
+affects the computed flux.
+
+```{r}
+db_results <- tibble(db = c(0, 5, 10, 20, 40), 
+                     intercept = mean(temp_0607_2pm_r1$co2[1:2]),
+                     lin_flux.estimate = NA)
+for(i in seq_len(nrow(db_results))) {
+  db <- db_results$db[i]
+  message("Compute flux for db = ", db)
+  flux <- ffi_compute_fluxes(temp_0607_2pm_r1, 
+                             group_column = NULL, 
+                             time_column = "time_secs",
+                             gas_column = "co2",
+                             dead_band = db)
+  db_results$lin_flux.estimate[i] <- flux$lin_flux.estimate
+}
+
+ggplot() + 
+  geom_point(data = temp_0607_2pm_r1, aes(time_secs, co2), color = "grey") + 
+  geom_abline(data = db_results,
+              aes(slope = lin_flux.estimate, 
+                  intercept = intercept, 
+                  color = as.factor(db))) +
+  scale_color_discrete("Dead band (s)") +
+  ggtitle("Fitted fluxes for different dead band settings")
+```
+
+It looks like the fitted flux value is _decreasing_ as the dead band
+(amount of initial time that is ignored when fitting the flux model)
+increases. Does this make sense? Why?
 
 
 ```{r manual flux}
