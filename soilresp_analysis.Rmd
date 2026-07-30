@@ -77,7 +77,11 @@ temp <- temp |>
 ```{r}
 # Filter the data to a single observation: one day, one collar, one rep
 temp |> 
-  filter(as.Date(TIMESTAMP) == "2026-06-07", Collar == 2, ampm == "pm", RepNum == 1) |> 
+  filter(as.Date(TIMESTAMP) == "2026-06-07", 
+         Collar == 2, 
+         ampm == "pm", 
+         RepNum == 1) |> 
+  # compute elapsed time to make our lives easier
   mutate(time_secs = as.numeric(TIMESTAMP - min(TIMESTAMP))) ->
   temp_0607_2pm_r1
 
@@ -86,7 +90,7 @@ ggplot(temp_0607_2pm_r1, aes(time_secs, co2)) +
   geom_point() + 
   ggtitle("CO2 concentrations for 2026-06-07 PM collar 2 rep 1 ")
 
-# Compute a linear
+# Compute a linear-model flux
 example_flux <- ffi_compute_fluxes(temp_0607_2pm_r1, 
                                    group_column = NULL, 
                                    time_column = "time_secs",
@@ -99,6 +103,7 @@ if(!is.na(example_flux$HM81_flux.estimate)) {
   message("Does this make sense from what you see in the graph?")
 }
 
+# Plot the example data with fitted flux
 ggplot(temp_0607_2pm_r1, aes(time_secs, co2)) + 
   geom_point(color = "grey") + 
   geom_abline(slope = example_flux$lin_flux.estimate, 
@@ -110,9 +115,13 @@ Let's try different `dead_band` settings and see how that
 affects the computed flux.
 
 ```{r}
+# Construct our results data frame
 db_results <- tibble(db = c(0, 5, 10, 20, 40), 
                      intercept = mean(temp_0607_2pm_r1$co2[1:2]),
                      lin_flux.estimate = NA)
+
+# Iterate throught the data frame, computing the flux
+# for each value of db (dead band)
 for(i in seq_len(nrow(db_results))) {
   db <- db_results$db[i]
   message("Compute flux for db = ", db)
@@ -124,6 +133,7 @@ for(i in seq_len(nrow(db_results))) {
   db_results$lin_flux.estimate[i] <- flux$lin_flux.estimate
 }
 
+# Plot the results
 ggplot() + 
   geom_point(data = temp_0607_2pm_r1, aes(time_secs, co2), color = "grey") + 
   geom_abline(data = db_results,
