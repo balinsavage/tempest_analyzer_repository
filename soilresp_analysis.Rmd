@@ -17,21 +17,7 @@ output:
 
 ```{r todo}
 
-# SIMILAR TO THE GRAPH THAT BEN MADE, MAKE A TABLE THAT CONTAINS A COLUMN FOR EACH DEADBAND VALUE AND THE 
-# VALUE IN THE OBSERVATION WOULD BE THE R2 OF THE LINE AT THAT DEADBAND VALUE, THEN FIGURE OUT WHAT DEADBAND
-# VALUE GIVES THE BEST R2 FOR THE FLUX VALUE (MADE THE DATASET FOR THIS BUT ITS ANNOYINGLY SLOW, DUNNO HOW I COULD EVEN OPTIMIZE IT)
-
-# MAYBE THERE ARE OTHER THINGS THAT INFLUENCE THE OPTIMAL DEADBAND VALUE
-
-# NEXT, WHEN YOU FIGURE OUT WHAT THE EXPECTED FLUX VALUES ARE SUPPOSED TO BE, RUN A TEST TO SEE WHAT
-# MAKES YOUR MAN_FLUX CLOSER TO THE EXPECTED EG. DO HIGHER OBS TIMES HAVE BETTER EXPECTED FLUXES ETC.
-
-
-
-
-
 # okay so use temp |> mutate(pred_co2 = co2_C_x + (co2_C_o - co2_C_x)*2.718^(-co2_a*(in here its current time - co2_t_o))) to get a predicted co2 concentration
-# maybe add smth to indicate how many seconds into the flux recording each data entry is in order to be able to actaully use this? It could probably be done a diff way but that's what came to mind
 ```
 
 
@@ -98,6 +84,10 @@ temp <- temp |>
   mutate(chamber_p = chamber_p*1000) |>
   mutate(Area = Area/10000)
 
+temp <- temp |>
+  mutate(co2_umol_m2 = ffi_ppm_to_umol(co2_C_o, ChamVolume, chamber_t, chamber_p)/Area) |>
+  mutate(ch4_nmol_m2 = ffi_ppb_to_nmol(ch4_C_o, ChamVolume, chamber_t, chamber_p)/Area)
+  
 temp <- temp |> 
   arrange(TIMESTAMP) |>
   group_by(day(TIMESTAMP),ampm,Collar,RepNum) |> 
@@ -219,7 +209,7 @@ temp|>
 
 ## Flux vs VWC
 
-```{r lm flux v vwc}
+```{r lm flux v vwc, eval = FALSE}
 
 # Not really outliers but data that is most likely user error
 temp <- temp |> mutate(possible_user_err = (soilp_m < 0.1) & (ch4_F_o > -1))
@@ -338,7 +328,7 @@ temp |> filter(!ch4_outliers & !is.na(select(temp,soilp_m))) |>
 
 ## Flux vs T
 
-```{r lm flux v t}
+```{r lm flux v t, eval = FALSE}
 model <- lm(co2_F_o ~ soilp_t, data = temp |> filter(!co2_outliers))
 temp |> filter(!co2_outliers) |> ggplot(aes(soilp_t, co2_F_o)) + 
   geom_point(color = 'black') + geom_smooth(method = lm, formula = y ~ x, color = 'black') +
@@ -587,42 +577,40 @@ temp |> filter(!ch4_outliers & Plot == 'Saltwater') |>
 
 # 3: Dead Band Analysis
 ```{r eval = FALSE}
-x <- c()
-# preliminary overview
-for(i in 0:100){
-  x[i] <- sum((ffi_compute_fluxes(temp |> filter(Plot == 'Control' & !co2_outliers),
-                                  'Treatment','TIMESTAMP','co2_umol_m2',i)$lin_flux.estimate))/4}
-plot(x) # plot the abs value of the deviation from the expected value instead of ts
+# takes in list of deadband times and gets an r2 and flux for each
+db_to_dat <- function(time,gas,db){
+  results <- tibble(db = db,r2 = NA, flux = NA)
+  for(i in seq_along(db)){
+    df <- tibble(time = time, gas = gas, db = db[i])
+    flux_dat <- ffi_compute_fluxes(df,
+                       group_column = NULL,
+                       time_column = 'time',
+                       gas_column = 'gas',
+                       dead_band = db[i])
+    results$r2[i] <- flux_dat$lin_r.squared
+    results$flux[i] <- flux_dat$lin_flux.estimate
+  }
+  return(results)
+}
+
+db <- c(0,5,10,20)
+temp |> 
+  # filter(Collar == 8) |> 
+  group_by(day(TIMESTAMP),ampm,Collar,RepNum) |> 
+  reframe(db_to_dat(elapsed_time,co2,db)) -> db_data
+
+
 ```
 
 # 4: Manual Flux Calculation Data Preparation + Overview
 
 ```{r man flux}
 # prepping data for flux calculations
-temp <- temp |> 
-  mutate(ChamVolume = ChamVolume/1000000) |>
-  mutate(chamber_p = chamber_p*1000) |>
-  mutate(Area = Area/10000)
 
-temp <- temp |>
-  mutate(co2_umol_m2 = ffi_ppm_to_umol(co2_C_o, ChamVolume, chamber_t, chamber_p)/Area) |>
-  mutate(ch4_umol_m2 = ffi_ppb_to_umol(ch4_C_o, ChamVolume, chamber_t, chamber_p)/Area)
-  
   
 ```
 
-
-```{r man flux}
-# prepping data for flux calculations
-
-
-temp <- temp |>
-  mutate(co2_umol_m2 = ffi_ppm_to_umol(co2_C_o, ChamVolume, chamber_t, chamber_p)/Area) |>
-  mutate(ch4_umol_m2 = ffi_ppb_to_nmol(ch4_C_o, ChamVolume, chamber_t, chamber_p)/Area)
-  
-  
-```
-## Manual flux example
+## Ben's example code
 
 ```{r manual-example}
 # Filter the data to a single observation: one day, one collar, one rep
@@ -632,21 +620,21 @@ temp |>
          ampm == "pm", 
          RepNum == 1) |> 
   # simplify the data frame
-  select(TIMESTAMP, co2_umol_m2) |> 
+  select(TIMESTAMP, co2) |> 
   # compute elapsed time to make our lives easier
   mutate(time_secs = as.numeric(TIMESTAMP - min(TIMESTAMP))) ->
   temp_0607_2pm_r1
 
 # Plot the example data
-ggplot(temp_0607_2pm_r1, aes(time_secs, co2_umol_m2)) + 
+ggplot(temp_0607_2pm_r1, aes(time_secs, co2)) + 
   geom_point() + 
   ggtitle("CO2 concentrations for 2026-06-07 PM collar 2 rep 1 ")
 
 # Compute a linear-model flux
 example_flux <- ffi_compute_fluxes(temp_0607_2pm_r1, 
                                    group_column = NULL, 
-                                   time_column = "time_secs",
-                                   gas_column = "co2")
+                                   time_column = 'time_secs',
+                                   gas_column = 'co2')
 message("Example linear flux is ", example_flux$lin_flux.estimate)
 
 if(!is.na(example_flux$HM81_flux.estimate)) {
@@ -725,29 +713,8 @@ ggplot() +
 ggplot(db_results, aes(as.factor(db), r2)) + 
   geom_point() + geom_line(group = 1) + 
   ggtitle("R2 for different dead band values")
-
-# takes in list of deadband times and gets an r2 and flux for each
-db_to_dat <- function(df,group,time,gas,db){
-  results <- tibble(db = db,r2 = NA, flux = NA)
-  for(dead_band in length(db)){
-    flux_dat <- ffi_compute_fluxes(df,
-                       group_column = group,
-                       time_column = time,
-                       gas_column = gas,
-                       dead_band = db[dead_band])
-    results$r2[dead_band] <- flux_dat$lin_r.squared
-    results$flux[dead_band] <- flux_dat$lin_flux.estimate
-  }
-  return(results)
-}
-
-db <- c(0,5,10,20)
-temp |> 
-  filter(day(TIMESTAMP) < 8) |> 
-  group_by(day(TIMESTAMP),ampm,Collar,RepNum,co2_F_o) |> 
-  reframe(db_to_dat(temp,'co2_F_o','TIMESTAMP','co2',db))
-
 ```
+
 
 It looks like the fitted flux value is _decreasing_ as the dead band
 (amount of initial time that is ignored when fitting the flux model)
@@ -755,4 +722,3 @@ increases. Does this make sense? Why?
 
 This makes sense because the first points are the lowest ones. This means that when you exclude them, the difference between the maximum and minimum points decreasing, therefore the 
 
-```

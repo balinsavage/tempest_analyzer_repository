@@ -49,7 +49,7 @@ temp <- temp |>
 
 temp <- temp |>
   mutate(co2_umol_m2 = ffi_ppm_to_umol(co2_C_o, ChamVolume, chamber_t, chamber_p)/Area) |>
-  mutate(ch4_umol_m2 = ffi_ppb_to_nmol(ch4_C_o, ChamVolume, chamber_t, chamber_p)/Area)
+  mutate(ch4_nmol_m2 = ffi_ppb_to_nmol(ch4_C_o, ChamVolume, chamber_t, chamber_p)/Area)
   
 
 
@@ -78,14 +78,6 @@ is_outlier <- function(x, THRESHOLD = 3.5) {
 }
 temp <- temp |> mutate(co2_outliers = is_outlier(co2_F_o))
 temp <- temp |> mutate(ch4_outliers = is_outlier(ch4_F_o))
-temp <- temp |> 
-  mutate(ChamVolume = ChamVolume/1000000) |>
-  mutate(chamber_p = chamber_p*1000) |>
-  mutate(Area = Area/10000)
-
-temp <- temp |>
-  mutate(co2_umol_m2 = ffi_ppm_to_umol(co2_C_o, ChamVolume, chamber_t, chamber_p)/Area) |>
-  mutate(ch4_nmol_m2 = ffi_ppb_to_nmol(ch4_C_o, ChamVolume, chamber_t, chamber_p)/Area)
 
 # adds and elapsed time column to give each observation a time since the observing started
 temp <- temp |> 
