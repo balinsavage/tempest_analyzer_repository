@@ -7,9 +7,15 @@ library(broom)
 library(ggplot2)
 library(readr)
 
+<<<<<<< Updated upstream
 
 # Soil probe documentation: https://stevenswater.com/products/hydraprobe/
 
+=======
+# Soil probe specs: https://stevenswater.com/products/hydraprobe/
+# IRGA specs: https://www.licor.com/products/trace-gas/LI-7810
+# Smart Chamber data file guide:https://www.licor.com/support/Smart-Chamber/topics/data-files.html
+>>>>>>> Stashed changes
 
 # Find the data files
 files <- list.files(pattern = "json$", path='TEMPEST/', full.names = TRUE) 
@@ -35,6 +41,7 @@ mapping <- read_csv('mapping.csv',show_col_types = FALSE)
 temp <- results |> 
   mutate(Collar = as.integer(Collar)) |>
   left_join(mapping, by = 'Collar')
+<<<<<<< Updated upstream
   
 # 'manually' calculating co2 flux from concentration and pv=nrt
 temp <- temp |>
@@ -44,6 +51,11 @@ temp <- temp |>
 co2_flux <- ffi_compute_fluxes(temp, group_column = 'Plot', time_column = 'TIMESTAMP', gas_column = 'co2_umol_m2', dead_band = 20)
   
   
+=======
+
+# prepping data for manual flux calculations
+
+>>>>>>> Stashed changes
 # add am/pm column
 temp <- temp |> mutate(ampm = if_else(as.integer(hour(TIMESTAMP))>12,'pm','am'))
 
@@ -68,6 +80,21 @@ is_outlier <- function(x) {
 }
 temp <- temp |> mutate(co2_outliers = is_outlier(co2_F_o))
 temp <- temp |> mutate(ch4_outliers = is_outlier(ch4_F_o))
+temp <- temp |> 
+  mutate(ChamVolume = ChamVolume/1000000) |>
+  mutate(chamber_p = chamber_p*1000) |>
+  mutate(Area = Area/10000)
+
+temp <- temp |>
+  mutate(co2_umol_m2 = ffi_ppm_to_umol(co2_C_o, ChamVolume, chamber_t, chamber_p)/Area) |>
+  mutate(ch4_nmol_m2 = ffi_ppb_to_nmol(ch4_C_o, ChamVolume, chamber_t, chamber_p)/Area)
+
+# adds and elapsed time column to give each observation a time since the observing started
+temp <- temp |> 
+  arrange(TIMESTAMP) |>
+  group_by(day(TIMESTAMP),ampm,Collar,RepNum) |> 
+  mutate(elapsed_time = as.numeric(TIMESTAMP - min(TIMESTAMP)))
+
 
 
 # The plots get increasingly more specific as you go further down General trends > Specific things
@@ -107,6 +134,7 @@ temp|>
 # also this graph looks really cool you should check it out
 
 temp |> 
+<<<<<<< Updated upstream
   filter(!ch4_outliers) |> 
   ggplot(aes(soilp_t,ch4_F_o, color = Treatment)) + 
   geom_point(alpha = 0.5) +
@@ -140,6 +168,36 @@ temp |>
   geom_smooth(se = FALSE, linewidth = 1.5) +
   xlab('Soil Temperature (C)') + ylab('CO2 Flux') +
   facet_wrap(~Plot) 
+=======
+  mutate(across(where(is.numeric)), round(across(where(is.numeric)),3)) |>
+  select(starts_with('soilp'),ends_with('F_o'),Collar,Plot,Treatment,TIMESTAMP,co2_umol_m2,ch4_nmol_m2) |>
+  head(15) |>
+  gt() |> 
+  cols_move_to_start(TIMESTAMP) |>
+  tab_header(
+    title = md('**2026 Tempest Event Relevant Data**'),
+    subtitle = md('Not *all* data recorded is represented by this table, just the good stuff')
+  ) |>
+  tab_spanner(
+    label = 'Soil Probe Measurements',
+    columns = starts_with('soilp')
+  ) |>
+  tab_spanner(
+    label = 'Greenhouse Gas Fluxes',
+    columns = ends_with('F_o')
+  ) |>
+  tab_spanner(
+    label = 'Identifiers',
+    columns = c(Collar,Plot,Treatment)
+  ) |>
+  cols_label(
+    soilp_t = html('Temp(&deg;C)'),
+    soilp_m = 'VWC (moisture)',
+    soilp_c = 'EC',
+    ch4_F_o = 'Methane',
+    co2_F_o = 'Co2'
+  )
+>>>>>>> Stashed changes
 
 # co2 in relation to moisture
 temp <- temp |> mutate(possible_user_err = (soilp_m < 0.1) & (ch4_F_o > -1))
@@ -213,3 +271,40 @@ temp |> filter(!ch4_outliers) |> ggplot(aes(soilp_t, ch4_F_o)) +
                         'Temp +',round(as.double(model$coefficients[[2]]),3),
                         '  R^2 =', round(summary(model)$r.squared,3)))
 
+
+# takes in list of deadband times and gets an r2 and flux for each
+# db_to_dat <- function(df,group,time,gas,db){
+#   results <- tibble(db = db,r2 = NA, flux = NA)
+#   for(dead_band in length(db)){
+#     flux_dat <- ffi_compute_fluxes(df,
+#                                    group_column = group,
+#                                    time_column = time,
+#                                    gas_column = gas,
+#                                    dead_band = db[dead_band])
+#     results$r2[dead_band] <- flux_dat$lin_r.squared
+#     results$flux[dead_band] <- flux_dat$lin_flux.estimate
+#   }
+#   return(results)
+# }
+# 
+# db <- c(0,5,10,20)
+# temp |> 
+#   filter(day(TIMESTAMP) < 8) |> 
+#   group_by(day(TIMESTAMP),ampm,Collar,RepNum,co2_F_o) |> 
+#   reframe(db_to_dat(temp,'co2_F_o','TIMESTAMP','co2',db))
+# 
+
+
+
+
+
+
+
+# testing this stuff so dont worry about it
+# man_temp <- as.tibble(c(ffi_compute_fluxes(temp,'co2_F_o','TIMESTAMP','co2_umol_m2'),
+#                         select(unique(select(temp, co2_F_o, Collar, Plot, Treatment)), -co2_F_o))) |>
+#   mutate(obs_length = as.numeric(TIMESTAMP_max-TIMESTAMP_min))
+  # mutate(r2_0 = ffi_compute_fluxes(temp,'co2_F_o','TIMESTAMP','co2_umol_m2', 0)$lin_r.squared) |> 
+  # mutate(r2_5 = ffi_compute_fluxes(temp,'co2_F_o','TIMESTAMP','co2_umol_m2', 5)$lin_r.squared) |> 
+  # mutate(r2_10 = ffi_compute_fluxes(temp,'co2_F_o','TIMESTAMP','co2_umol_m2', 10)$lin_r.squared) |> 
+  # mutate(r2_20 = ffi_compute_fluxes(temp,'co2_F_o','TIMESTAMP','co2_umol_m2', 20)$lin_r.squared)
