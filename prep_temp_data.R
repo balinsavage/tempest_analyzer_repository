@@ -7,15 +7,9 @@ library(broom)
 library(ggplot2)
 library(readr)
 
-<<<<<<< Updated upstream
-
-# Soil probe documentation: https://stevenswater.com/products/hydraprobe/
-
-=======
 # Soil probe specs: https://stevenswater.com/products/hydraprobe/
 # IRGA specs: https://www.licor.com/products/trace-gas/LI-7810
 # Smart Chamber data file guide:https://www.licor.com/support/Smart-Chamber/topics/data-files.html
->>>>>>> Stashed changes
 
 # Find the data files
 files <- list.files(pattern = "json$", path='TEMPEST/', full.names = TRUE) 
@@ -41,8 +35,10 @@ mapping <- read_csv('mapping.csv',show_col_types = FALSE)
 temp <- results |> 
   mutate(Collar = as.integer(Collar)) |>
   left_join(mapping, by = 'Collar')
-<<<<<<< Updated upstream
-  
+
+# add am/pm column
+temp <- temp |> mutate(ampm = if_else(as.integer(hour(TIMESTAMP))>12,'pm','am'))
+
 # 'manually' calculating co2 flux from concentration and pv=nrt
 temp <- temp |>
   mutate(Area = Area/10000) |> 
@@ -50,15 +46,6 @@ temp <- temp |>
 
 co2_flux <- ffi_compute_fluxes(temp, group_column = 'Plot', time_column = 'TIMESTAMP', gas_column = 'co2_umol_m2', dead_band = 20)
   
-  
-=======
-
-# prepping data for manual flux calculations
-
->>>>>>> Stashed changes
-# add am/pm column
-temp <- temp |> mutate(ampm = if_else(as.integer(hour(TIMESTAMP))>12,'pm','am'))
-
 
 # Outliers 1: gets rid of impossible measurements (e.g. negative co2 flux, co2 flux > 100, etc.)
 
@@ -134,41 +121,6 @@ temp|>
 # also this graph looks really cool you should check it out
 
 temp |> 
-<<<<<<< Updated upstream
-  filter(!ch4_outliers) |> 
-  ggplot(aes(soilp_t,ch4_F_o, color = Treatment)) + 
-  geom_point(alpha = 0.5) +
-  geom_rect(data = data.frame(Plot = "Freshwater" ,xmin = 23.5, xmax = 26, ymin = -0.6, ymax = 0.4),
-            aes(xmin = xmin, xmax = xmax, ymin = ymin, ymax = ymax),
-            fill = '#F5E7A4', inherit.aes = FALSE, linewidth = 1, color = 'black', alpha = 0.8) +
-  geom_rect(data = data.frame(Plot = "Control" ,xmin = 24.75, xmax = 27.25, ymin = -2.1, ymax = -1.1),
-            aes(xmin = xmin, xmax = xmax, ymin = ymin, ymax = ymax),
-            fill = '#F5E7A4', inherit.aes = FALSE, linewidth = 1, color = 'black', alpha = 0.8) +
-  geom_rect(data = data.frame(Plot = "Saltwater" ,xmin = 23, xmax = 25.5, ymin = -0.4, ymax = 0.6),
-            aes(xmin = xmin, xmax = xmax, ymin = ymin, ymax = ymax),
-            fill = '#F5E7A4', inherit.aes = FALSE, linewidth = 1, color = 'black', alpha = 0.8) +
-  geom_smooth(se = FALSE, linewidth = 1.5) +
-  xlab('Soil Temperature (C)') + ylab('Methane Flux') +
-  facet_wrap(~Plot) 
-
-# the same behavior is not really present in the co2 flux:
-temp |> 
-  filter(!co2_outliers) |>
-  ggplot(aes(soilp_t,co2_F_o, color = Treatment)) + 
-  geom_point(alpha = 0.5) +
-  geom_rect(data = data.frame(Plot = "Freshwater" ,xmin = 23, xmax = 25, ymin = 2.3, ymax = 8),
-            aes(xmin = xmin, xmax = xmax, ymin = ymin, ymax = ymax),
-            fill = '#F5E7A4', inherit.aes = FALSE, linewidth = 1, color = 'black', alpha = 0.8) +
-  geom_rect(data = data.frame(Plot = "Saltwater" ,xmin = 23, xmax = 27, ymin = 2.3, ymax = 3.7),
-            aes(xmin = xmin, xmax = xmax, ymin = ymin, ymax = ymax),
-            fill = '#FCCDC2', inherit.aes = FALSE, linewidth = 1, color = 'black', alpha = 0.8) +
-  geom_rect(data = data.frame(Plot = "Control" ,xmin = 25, xmax = 27, ymin = 7.6, ymax = 12),
-            aes(xmin = xmin, xmax = xmax, ymin = ymin, ymax = ymax),
-            fill = '#FCCDC2', inherit.aes = FALSE, linewidth = 1, color = 'black', alpha = 0.8) +
-  geom_smooth(se = FALSE, linewidth = 1.5) +
-  xlab('Soil Temperature (C)') + ylab('CO2 Flux') +
-  facet_wrap(~Plot) 
-=======
   mutate(across(where(is.numeric)), round(across(where(is.numeric)),3)) |>
   select(starts_with('soilp'),ends_with('F_o'),Collar,Plot,Treatment,TIMESTAMP,co2_umol_m2,ch4_nmol_m2) |>
   head(15) |>
@@ -197,7 +149,6 @@ temp |>
     ch4_F_o = 'Methane',
     co2_F_o = 'Co2'
   )
->>>>>>> Stashed changes
 
 # co2 in relation to moisture
 temp <- temp |> mutate(possible_user_err = (soilp_m < 0.1) & (ch4_F_o > -1))
