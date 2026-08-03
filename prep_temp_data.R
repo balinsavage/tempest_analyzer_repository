@@ -11,6 +11,7 @@ library(gt)
 
 # Soil probe specs: https://stevenswater.com/products/hydraprobe/
 # IRGA specs: https://www.licor.com/products/trace-gas/LI-7810
+# Smart Chamber data file guide:https://www.licor.com/support/Smart-Chamber/topics/data-files.html
 
 # Find the data files
 files <- list.files(pattern = "json$", path='TEMPEST/', full.names = TRUE) 
@@ -37,6 +38,9 @@ temp <- results |>
   mutate(Collar = as.integer(Collar)) |>
   left_join(mapping, by = 'Collar')
 
+# add am/pm column
+temp <- temp |> mutate(ampm = if_else(as.integer(hour(TIMESTAMP))>12,'pm','am'))
+
 # prepping data for manual flux calculations
 temp <- temp |> 
   mutate(ChamVolume = ChamVolume/1000000) |>
@@ -45,12 +49,8 @@ temp <- temp |>
 
 temp <- temp |>
   mutate(co2_umol_m2 = ffi_ppm_to_umol(co2_C_o, ChamVolume, chamber_t, chamber_p)/Area) |>
-  mutate(ch4_umol_m2 = ffi_ppm_to_umol(ch4_C_o, ChamVolume, chamber_t, chamber_p)/Area)
+  mutate(ch4_umol_m2 = ffi_ppb_to_nmol(ch4_C_o, ChamVolume, chamber_t, chamber_p)/Area)
   
-  
-# add am/pm column
-temp <- temp |> mutate(ampm = if_else(as.integer(hour(TIMESTAMP))>12,'pm','am'))
-
 
 
 # Outliers 1: gets rid of impossible measurements (e.g. negative co2 flux, co2 flux > 100, etc.)
@@ -78,6 +78,21 @@ is_outlier <- function(x, THRESHOLD = 3.5) {
 }
 temp <- temp |> mutate(co2_outliers = is_outlier(co2_F_o))
 temp <- temp |> mutate(ch4_outliers = is_outlier(ch4_F_o))
+temp <- temp |> 
+  mutate(ChamVolume = ChamVolume/1000000) |>
+  mutate(chamber_p = chamber_p*1000) |>
+  mutate(Area = Area/10000)
+
+temp <- temp |>
+  mutate(co2_umol_m2 = ffi_ppm_to_umol(co2_C_o, ChamVolume, chamber_t, chamber_p)/Area) |>
+  mutate(ch4_nmol_m2 = ffi_ppb_to_nmol(ch4_C_o, ChamVolume, chamber_t, chamber_p)/Area)
+
+# adds and elapsed time column to give each observation a time since the observing started
+temp <- temp |> 
+  arrange(TIMESTAMP) |>
+  group_by(day(TIMESTAMP),ampm,Collar,RepNum) |> 
+  mutate(elapsed_time = as.numeric(TIMESTAMP - min(TIMESTAMP)))
+
 
 
 # The plots get increasingly more specific as you go further down General trends > Specific things
@@ -126,7 +141,7 @@ temp|>
 # I know this isn't super critical but I would like to keep it bc it makes it easy to comprehend the 56 col data frame
 temp |> 
   mutate(across(where(is.numeric)), round(across(where(is.numeric)),3)) |>
-  select(starts_with('soilp'),ends_with('F_o'),Collar,Plot,Treatment,TIMESTAMP,co2_umol_m2,ch4_umol_m2) |>
+  select(starts_with('soilp'),ends_with('F_o'),Collar,Plot,Treatment,TIMESTAMP,co2_umol_m2,ch4_nmol_m2) |>
   head(15) |>
   gt() |> 
   cols_move_to_start(TIMESTAMP) |>
@@ -224,3 +239,40 @@ temp |> filter(!ch4_outliers) |> ggplot(aes(soilp_t, ch4_F_o)) +
                         'Temp +',round(as.double(model$coefficients[[2]]),3),
                         '  R^2 =', round(summary(model)$r.squared,3)))
 
+
+# takes in list of deadband times and gets an r2 and flux for each
+# db_to_dat <- function(df,group,time,gas,db){
+#   results <- tibble(db = db,r2 = NA, flux = NA)
+#   for(dead_band in length(db)){
+#     flux_dat <- ffi_compute_fluxes(df,
+#                                    group_column = group,
+#                                    time_column = time,
+#                                    gas_column = gas,
+#                                    dead_band = db[dead_band])
+#     results$r2[dead_band] <- flux_dat$lin_r.squared
+#     results$flux[dead_band] <- flux_dat$lin_flux.estimate
+#   }
+#   return(results)
+# }
+# 
+# db <- c(0,5,10,20)
+# temp |> 
+#   filter(day(TIMESTAMP) < 8) |> 
+#   group_by(day(TIMESTAMP),ampm,Collar,RepNum,co2_F_o) |> 
+#   reframe(db_to_dat(temp,'co2_F_o','TIMESTAMP','co2',db))
+# 
+
+
+
+
+
+
+
+# testing this stuff so dont worry about it
+# man_temp <- as.tibble(c(ffi_compute_fluxes(temp,'co2_F_o','TIMESTAMP','co2_umol_m2'),
+#                         select(unique(select(temp, co2_F_o, Collar, Plot, Treatment)), -co2_F_o))) |>
+#   mutate(obs_length = as.numeric(TIMESTAMP_max-TIMESTAMP_min))
+  # mutate(r2_0 = ffi_compute_fluxes(temp,'co2_F_o','TIMESTAMP','co2_umol_m2', 0)$lin_r.squared) |> 
+  # mutate(r2_5 = ffi_compute_fluxes(temp,'co2_F_o','TIMESTAMP','co2_umol_m2', 5)$lin_r.squared) |> 
+  # mutate(r2_10 = ffi_compute_fluxes(temp,'co2_F_o','TIMESTAMP','co2_umol_m2', 10)$lin_r.squared) |> 
+  # mutate(r2_20 = ffi_compute_fluxes(temp,'co2_F_o','TIMESTAMP','co2_umol_m2', 20)$lin_r.squared)
