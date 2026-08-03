@@ -6,6 +6,8 @@ library(dplyr)
 library(broom)
 library(ggplot2)
 library(readr)
+library(gt)
+# library(performance) KENDALL RECOMMENDED THIS YOU SHOULD CHECK IT OUT
 
 # Soil probe specs: https://stevenswater.com/products/hydraprobe/
 # IRGA specs: https://www.licor.com/products/trace-gas/LI-7810
@@ -30,8 +32,8 @@ for(f in files) {
 
 results <- bind_rows(results_list)
 
-# clean up cols, map sensor labels to treatments and collars
-mapping <- read_csv('mapping.csv',show_col_types = FALSE)
+# clean up cols, map sensor labels to treatments and collars 
+mapping <- read_csv('mapping.csv', show_col_types = FALSE)
 temp <- results |> 
   mutate(Collar = as.integer(Collar)) |>
   left_join(mapping, by = 'Collar')
@@ -39,13 +41,17 @@ temp <- results |>
 # add am/pm column
 temp <- temp |> mutate(ampm = if_else(as.integer(hour(TIMESTAMP))>12,'pm','am'))
 
-# 'manually' calculating co2 flux from concentration and pv=nrt
-temp <- temp |>
-  mutate(Area = Area/10000) |> 
-  mutate(co2_umol_m2 = ffi_ppm_to_umol(co2_C_o,ChamVolume/1000000,chamber_t,chamber_p*1000)/Area)
+# prepping data for manual flux calculations
+temp <- temp |> 
+  mutate(ChamVolume = ChamVolume/1000000) |>
+  mutate(chamber_p = chamber_p*1000) |>
+  mutate(Area = Area/10000)
 
-co2_flux <- ffi_compute_fluxes(temp, group_column = 'Plot', time_column = 'TIMESTAMP', gas_column = 'co2_umol_m2', dead_band = 20)
+temp <- temp |>
+  mutate(co2_umol_m2 = ffi_ppm_to_umol(co2_C_o, ChamVolume, chamber_t, chamber_p)/Area) |>
+  mutate(ch4_umol_m2 = ffi_ppb_to_nmol(ch4_C_o, ChamVolume, chamber_t, chamber_p)/Area)
   
+
 
 # Outliers 1: gets rid of impossible measurements (e.g. negative co2 flux, co2 flux > 100, etc.)
 
@@ -57,11 +63,16 @@ message(paste('Removed', temp |> filter(ch4_F_o < -20 | ch4_F_o > 10) |> nrow() 
               'impossible Ch4 flux(es) greater than', 10, 'or less than', -20))
 temp <- temp |> filter(ch4_F_o > -20 & ch4_F_o < 10)
 
+message(paste('Found', temp |> filter(soilp_m == 0) |> nrow() ,
+              'impossible VWC(s) equal to', 0, '(accounting for',
+              round((nrow(filter(temp,soilp_m == 0)))/(nrow(temp)),4)*100, 'percent of total VWC measurements)', '\n(Set all to NA)'))
+temp$soilp_m[temp$soilp_m == 0] <- NA
+
 # Outliers 2: statistically improbable values using median absolute deviation, returns logical vector
-is_outlier <- function(x) {
+is_outlier <- function(x, THRESHOLD = 3.5) {
   x <- as.numeric(unlist(x))
-  modz <- 0.6745*(x-median(x))/median(abs(x - median(x)))
-  outliers <-abs(modz) > 3.5
+  modz <- 0.6745 * (x-median(x)) / median(abs(x - median(x)))
+  outliers <- abs(modz) > THRESHOLD
   outliers[is.na(outliers)] <- FALSE
   return(outliers)
 }
@@ -97,7 +108,7 @@ temp |>
   labs(x = 'Time', y = 'CO2 Flux')
 
 
-# WIP PLOT showing mean co2 fluxes
+# mean co2 flux by hour
 temp|> 
   mutate(times = floor_date(TIMESTAMP,'hour')) |> 
   group_by(times) |> 
@@ -105,21 +116,29 @@ temp|>
   ungroup()  |>
   mutate(floodtimes = 
            as.character(ymd_hms('2026-06-08 5:00:00') < times & times < ymd_hms('2026-06-11 17:00:00'))) |> 
+  mutate(floodtimes = paste0(substr(floodtimes,1,1), tolower(substring(floodtimes,2)))) |>
   ggplot(aes(times,`mean(co2_F_o)`)) +
   geom_boxplot(orientation = 'x',aes(group = floor_date(times, 'day'))) +
-  geom_point(size = 5, aes(color = floor_date(times,'day'), shape = floodtimes)) + 
+  geom_point(size = 5, aes(shape = floodtimes)) + 
   labs(x = 'Date', y = 'Mean co2 flux per hour', color = 'Day', shape = 'Flooding active')
 
+# mean ch4 flux by hour
+temp|> 
+  mutate(times = floor_date(TIMESTAMP,'hour')) |> 
+  group_by(times) |> 
+  summarise(mean(ch4_F_o)) |> 
+  ungroup()  |>
+  mutate(floodtimes = 
+           as.character(ymd_hms('2026-06-08 5:00:00') < times & times < ymd_hms('2026-06-11 17:00:00'))) |>
+  mutate(floodtimes = paste0(substr(floodtimes,1,1), tolower(substring(floodtimes,2)))) |>
+  ggplot(aes(times,`mean(ch4_F_o)`)) +
+  geom_boxplot(orientation = 'x',aes(group = floor_date(times, 'day'))) +
+  geom_point(size = 5, aes(color = floor_date(times,'day'), shape = floodtimes)) + 
+  labs(x = 'Date', y = 'Mean ch4 flux per hour', color = 'Day', shape = 'Flooding active')
 
-# The R^2 of 0 displayed by the graph above does seem to be pretty accurate though
 
 
-# CH4 flux  vs temp in freshwater has strange bump at ~ 25 C, probably confounded by smth else though
-# to be fair, control has odd dip at ~ 25 C and saltwater has a peak there too, so I wonder if something
-# happened or if that's just random. Could methanogens be most productive at that temp? Considering that 
-# you only see this increase in flux in the flooded plots that would make sense (increased soil moisture)
-# also this graph looks really cool you should check it out
-
+# I know this isn't super critical but I would like to keep it bc it makes it easy to comprehend the 56 col data frame
 temp |> 
   mutate(across(where(is.numeric)), round(across(where(is.numeric)),3)) |>
   select(starts_with('soilp'),ends_with('F_o'),Collar,Plot,Treatment,TIMESTAMP,co2_umol_m2,ch4_nmol_m2) |>
@@ -153,9 +172,9 @@ temp |>
 # co2 in relation to moisture
 temp <- temp |> mutate(possible_user_err = (soilp_m < 0.1) & (ch4_F_o > -1))
 
-model <- lm(co2_F_o ~ soilp_m, data = temp |> filter(!co2_outliers & soilp_m > 0))
+model <- lm(co2_F_o ~ soilp_m, data = temp |> filter(!co2_outliers))
 model_exclude <- lm(co2_F_o ~ soilp_m, data = temp |> 
-                      filter(!co2_outliers & soilp_m > 0 & !possible_user_err))
+                      filter(!co2_outliers & !possible_user_err))
 
 temp |> filter(!co2_outliers) |>
   ggplot(aes(soilp_m,co2_F_o)) + geom_point(aes(color = possible_user_err)) + 
@@ -174,16 +193,14 @@ temp |> filter(!co2_outliers) |>
   geom_smooth(data = temp |> filter(!possible_user_err & soilp_m > 0), method = lm, formula = y ~ x,linewidth = 1.5, color = 'red') +
   theme_bw(base_size = 13)
   
-
-
 # Soil moisture vs Methane Flux producing logarithmic relationship 
 #(R^2 of 0.48 when you do not exclude modified z-score outliers)
 
-model <- lm(ch4_F_o ~ log(soilp_m), data = temp |> filter(!ch4_outliers & soilp_m > 0))
+model <- lm(ch4_F_o ~ log(soilp_m), data = temp |> filter(!ch4_outliers))
 model_exclude <- lm(ch4_F_o ~ log(soilp_m), data = temp |> 
-                      filter(!ch4_outliers & soilp_m > 0 & !possible_user_err))
+                      filter(!ch4_outliers & !possible_user_err))
 
-temp |> filter(!ch4_outliers & soilp_m > 0) |>
+temp |> filter(!ch4_outliers) |>
   ggplot(aes(soilp_m,ch4_F_o)) + 
   geom_point(aes(color = possible_user_err)) + 
   labs(x = 'Soil Moisture' ,
@@ -203,10 +220,10 @@ temp |> filter(!ch4_outliers & soilp_m > 0) |>
 
 # Both fluxes in relation to temperature
 
-# excluding possible user err in this doesn't change anything (ASK KENDALL WHAT USER ERR FOR THIS SHOULD BE)
+# excluding possible user err in this doesn't change anything
 model <- lm(co2_F_o ~ soilp_t, data = temp |> filter(!co2_outliers))
 temp |> filter(!co2_outliers) |> ggplot(aes(soilp_t, co2_F_o)) + 
-  geom_point(color = 'black') + geom_smooth(method = lm, formula = y ~ exp(x), color = 'black') +
+  geom_point(color = 'black') + geom_smooth(method = lm, formula = y ~ x, color = 'black') +
   theme_light() + 
   labs(x = 'Soil Temperature (C)', y = 'co2 Flux',
        subtitle = paste('Linear model => ', round(as.double(model$coefficients[[1]]),3),
