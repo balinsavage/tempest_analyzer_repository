@@ -87,12 +87,7 @@ temp <- results |>
   mutate(Collar = as.integer(Collar)) |>
   left_join(mapping, by = 'Collar')
 temp <- temp |> 
-<<<<<<< Updated upstream
-  mutate(ampm = if_else(as.integer(hour(TIMESTAMP))>12,'pm','am')) |>
-  mutate(ChamVolume = ChamVolume/1000000) |>
-  mutate(chamber_p = chamber_p*1000) |>
-  mutate(Area = Area/10000)
-=======
+
   mutate(ampm = if_else(as.integer(hour(TIMESTAMP))>12,'pm','am'))
   
 temp <- temp |> 
@@ -104,7 +99,6 @@ temp <- temp |>
   arrange(TIMESTAMP) |>
   group_by(day(TIMESTAMP),ampm,Collar,RepNum) |> 
   mutate(elapsed_time = as.numeric(TIMESTAMP - min(TIMESTAMP)))
->>>>>>> Stashed changes
 
   
 ```
@@ -270,11 +264,7 @@ is_outlier <- function(x, THRESHOLD = 3.5) {
 }
 temp <- temp |> mutate(co2_outliers = is_outlier(co2_F_o))
 temp <- temp |> mutate(ch4_outliers = is_outlier(ch4_F_o))
-<<<<<<< Updated upstream
 
-=======
- 
->>>>>>> Stashed changes
 ```
 
 ## Data Overview
@@ -483,7 +473,6 @@ temp |> filter(!co2_outliers) |>
 Soil moisture vs Methane Flux produces a much more robust logarithmic relationship  
 R^2 of 0.48 when you do not exclude modified z-score outliers
 
-<<<<<<< Updated upstream
 ``` {r log ch4, message = FALSE}
 # justified because methanogens need moisture to block o2 flow in order to see reasonable positive ch4 flux
 temp <- temp |> mutate(possible_user_err = (soilp_m < 0.1) & (ch4_F_o > -1))
@@ -509,7 +498,7 @@ temp |> filter(!ch4_outliers & soilp_m > 0) |>
   geom_smooth(method = lm, formula = y ~ log(x),linewidth = 1.5, color = 'red') +
   geom_smooth(data = temp |> filter(!possible_user_err & soilp_m > 0), method = lm, formula = y ~ log(x),linewidth = 1.5, color = 'blue') +
   theme_bw(base_size = 13)
-=======
+
 ```{r man flux}
 # prepping data for flux calculations
 
@@ -652,6 +641,5 @@ It looks like the fitted flux value is _decreasing_ as the dead band
 increases. Does this make sense? Why?
 
 This makes sense because the first points are the lowest ones. This means that when you exclude them, the difference between the maximum and minimum points decreasing, therefore the 
->>>>>>> Stashed changes
 
 ```
