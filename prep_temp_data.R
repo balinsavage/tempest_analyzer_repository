@@ -85,23 +85,20 @@ temp <- temp |>
   group_by(day(TIMESTAMP),ampm,Collar,RepNum) |> 
   mutate(elapsed_time = as.numeric(TIMESTAMP - min(TIMESTAMP)))
 
-
-
-# The plots get increasingly more specific as you go further down General trends > Specific things
-# MAKE SURE ANY TIME YOU SEE A MODEL BEFORE THE GGPLOT TO RUN THE MODEL AS WELL TO UPDATE THE
-# SUBTITLE SUMMARY OF THE LM
-
-# Basic plot of Co2 Flux over time with shaded region representing flooding occurring (outliers excluded)
+# Uses an equation from the documentation above to calculate a predicted co2 concentration
 temp |> 
-  filter(!co2_outliers) |> 
-  ggplot(aes(TIMESTAMP,co2_F_o)) + 
-  geom_point(aes(color = Plot)) + 
-  theme_linedraw() +
-  labs(x = 'Time', y = 'CO2 Flux')
+  mutate(pred_co2 = co2_C_x + (co2_C_o - co2_C_x)*2.718^(-co2_a*(elapsed_time - co2_t_o))) -> temp
+
+# Uses pred_co2 from above to figure out when the co2 and predicted co2 converge
+# Returns a dataframe of times for each measurement trial that can be interpreted as a dynamic dead band 
+
+temp |>
+  group_by(ampm, Collar, RepNum, day(TIMESTAMP))  |>
+  mutate(hypothetical_deadband = which.max(co2-pred_co2 < 1)) -> temp
 
 # takes in list of deadband times and gets an r2 and flux for each
 db_to_dat <- function(time,gas,db){
-  results <- tibble(db = db,r2 = NA, poly_r2 = NA, flux = NA, hm81 = NA)
+  results <- tibble(db = db)
   for(i in seq_along(db)){
     df <- tibble(time = time, gas = gas, db = db[i])
     flux_dat <- ffi_compute_fluxes(df,
@@ -121,9 +118,39 @@ db_to_dat <- function(time,gas,db){
 db <- c(0,5,10,20)
 
 
-temp |> 
-  # filter(Collar == 8) |> 
-  group_by(day(TIMESTAMP),ampm,Collar,RepNum) |> 
-  reframe(db_to_dat(elapsed_time,co2,db)) |> 
-  rename(day = `day(TIMESTAMP)`) -> db_data
+temp |>
+  group_by(day(TIMESTAMP),ampm,Collar,RepNum) |>
+  reframe(db_to_dat(elapsed_time,co2,db)) |>
+  rename(day = `day(TIMESTAMP)`) |>
+  ungroup() -> db_co2
 
+
+temp |>
+  group_by(day(TIMESTAMP),ampm,Collar,RepNum) |>
+  reframe(db_to_dat(elapsed_time,ch4,db)) |>
+  rename(day = `day(TIMESTAMP)`) |>
+  ungroup() -> db_ch4
+
+# WIP PLOTS (or just stuff to talk to ben about really)
+db_data |>
+  filter(hm81_r2 < 0.95) |> # Personally believe that if the hm81 r2 was this high then it probably wasn't worth using a linear r2 for that point
+  ggplot(aes(db,lin_flux)) + 
+  geom_boxplot(aes(group = db)) + 
+  labs(x = 'Dead Band', y = 'Linear Flux Value') + 
+  theme_bw()
+
+db_data |> 
+  filter(hm81_r2 < 0.95) |> 
+  ggplot(aes(db,lin_r2)) + 
+  geom_boxplot(aes(group = db)) + 
+  labs(x = 'Dead Band', y = 'Linear Model R2') + 
+  theme_bw()
+
+temp |>  
+  ggplot(aes(day(TIMESTAMP),hypothetical_deadband)) + 
+  geom_boxplot(aes(group = day(TIMESTAMP)))
+
+db_co2 |> 
+  filter(hm81_r2 < 0.95, lin_flux < 6) |> # didn't even know there were points with a lin_flux of > 6 until I made this plot, something to look into later on maybe?
+  ggplot(aes(day,lin_flux)) + 
+  geom_boxplot(aes(group = day))
