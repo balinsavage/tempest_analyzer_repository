@@ -99,172 +99,31 @@ temp |>
   theme_linedraw() +
   labs(x = 'Time', y = 'CO2 Flux')
 
-
-# mean co2 flux by hour
-temp|> 
-  mutate(times = floor_date(TIMESTAMP,'hour')) |> 
-  group_by(times) |> 
-  summarise(mean(co2_F_o)) |> 
-  ungroup()  |>
-  mutate(floodtimes = 
-           as.character(ymd_hms('2026-06-08 5:00:00') < times & times < ymd_hms('2026-06-11 17:00:00'))) |> 
-  mutate(floodtimes = paste0(substr(floodtimes,1,1), tolower(substring(floodtimes,2)))) |>
-  ggplot(aes(times,`mean(co2_F_o)`)) +
-  geom_boxplot(orientation = 'x',aes(group = floor_date(times, 'day'))) +
-  geom_point(size = 5, aes(shape = floodtimes)) + 
-  labs(x = 'Date', y = 'Mean co2 flux per hour', color = 'Day', shape = 'Flooding active')
-
-# mean ch4 flux by hour
-temp|> 
-  mutate(times = floor_date(TIMESTAMP,'hour')) |> 
-  group_by(times) |> 
-  summarise(mean(ch4_F_o)) |> 
-  ungroup()  |>
-  mutate(floodtimes = 
-           as.character(ymd_hms('2026-06-08 5:00:00') < times & times < ymd_hms('2026-06-11 17:00:00'))) |>
-  mutate(floodtimes = paste0(substr(floodtimes,1,1), tolower(substring(floodtimes,2)))) |>
-  ggplot(aes(times,`mean(ch4_F_o)`)) +
-  geom_boxplot(orientation = 'x',aes(group = floor_date(times, 'day'))) +
-  geom_point(size = 5, aes(color = floor_date(times,'day'), shape = floodtimes)) + 
-  labs(x = 'Date', y = 'Mean ch4 flux per hour', color = 'Day', shape = 'Flooding active')
-
-
-
-# I know this isn't super critical but I would like to keep it bc it makes it easy to comprehend the 56 col data frame
-temp |> 
-  mutate(across(where(is.numeric)), round(across(where(is.numeric)),3)) |>
-  select(starts_with('soilp'),ends_with('F_o'),Collar,Plot,Treatment,TIMESTAMP,co2_umol_m2,ch4_nmol_m2) |>
-  head(15) |>
-  gt() |> 
-  cols_move_to_start(TIMESTAMP) |>
-  tab_header(
-    title = md('**2026 Tempest Event Relevant Data**'),
-    subtitle = md('Not *all* data recorded is represented by this table, just the good stuff')
-  ) |>
-  tab_spanner(
-    label = 'Soil Probe Measurements',
-    columns = starts_with('soilp')
-  ) |>
-  tab_spanner(
-    label = 'Greenhouse Gas Fluxes',
-    columns = ends_with('F_o')
-  ) |>
-  tab_spanner(
-    label = 'Identifiers',
-    columns = c(Collar,Plot,Treatment)
-  ) |>
-  cols_label(
-    soilp_t = html('Temp(&deg;C)'),
-    soilp_m = 'VWC (moisture)',
-    soilp_c = 'EC',
-    ch4_F_o = 'Methane',
-    co2_F_o = 'Co2'
-  )
-
-# co2 in relation to moisture
-temp <- temp |> mutate(possible_user_err = (soilp_m < 0.1) & (ch4_F_o > -1))
-
-model <- lm(co2_F_o ~ soilp_m, data = temp |> filter(!co2_outliers))
-model_exclude <- lm(co2_F_o ~ soilp_m, data = temp |> 
-                      filter(!co2_outliers & !possible_user_err))
-
-temp |> filter(!co2_outliers) |>
-  ggplot(aes(soilp_m,co2_F_o)) + geom_point(aes(color = possible_user_err)) + 
-  labs(x = 'Soil Moisture' ,
-       y = 'Co2 Flux',
-       color = 'Point attributable to user error',
-       title = 'Interesting Log Relationship',
-       subtitle = paste('Linear model purple (including) => ', round(as.double(model$coefficients[[1]]),3),
-                        'ln(Moisture) +',round(as.double(model$coefficients[[2]]),3),
-                        '  R^2 =', round(summary(model)$r.squared,3),
-                        '\n', 'Linear model red (excluding) => ', round(as.double(model_exclude$coefficients[[1]]),3),
-                        'ln(Moisture) +',round(as.double(model_exclude$coefficients[[2]]),3),
-                        '  R^2 =', round(summary(model_exclude)$r.squared,3))) +
-  theme(plot.subtitle = element_text(face = 'italic')) +
-  geom_smooth(method = lm, formula = y ~ x,linewidth = 1.5, color = 'purple') +
-  geom_smooth(data = temp |> filter(!possible_user_err & soilp_m > 0), method = lm, formula = y ~ x,linewidth = 1.5, color = 'red') +
-  theme_bw(base_size = 13)
-  
-# Soil moisture vs Methane Flux producing logarithmic relationship 
-#(R^2 of 0.48 when you do not exclude modified z-score outliers)
-
-model <- lm(ch4_F_o ~ log(soilp_m), data = temp |> filter(!ch4_outliers))
-model_exclude <- lm(ch4_F_o ~ log(soilp_m), data = temp |> 
-                      filter(!ch4_outliers & !possible_user_err))
-
-temp |> filter(!ch4_outliers) |>
-  ggplot(aes(soilp_m,ch4_F_o)) + 
-  geom_point(aes(color = possible_user_err)) + 
-  labs(x = 'Soil Moisture' ,
-       y = 'Methane Flux',
-       color = 'Point attributable to user error',
-       title = 'Interesting Log Relationship',
-       subtitle = paste('Linear model (including) => ', round(as.double(model$coefficients[[1]]),3),
-                        'ln(Moisture) +',round(as.double(model$coefficients[[2]]),3),
-                        '  R^2 =', round(summary(model)$r.squared,3),
-                        '\n', 'Linear model (excluding) => ', round(as.double(model_exclude$coefficients[[1]]),3),
-                        'ln(Moisture) +',round(as.double(model_exclude$coefficients[[2]]),3),
-                        '  R^2 =', round(summary(model_exclude)$r.squared,3))) +
-  theme(plot.subtitle = element_text(face = 'italic')) +
-  geom_smooth(method = lm, formula = y ~ log(x),linewidth = 1.5, color = 'purple') +
-  geom_smooth(data = temp |> filter(!possible_user_err & soilp_m > 0), method = lm, formula = y ~ log(x),linewidth = 1.5, color = 'red') +
-  theme_bw(base_size = 13)
-
-# Both fluxes in relation to temperature
-
-# excluding possible user err in this doesn't change anything
-model <- lm(co2_F_o ~ soilp_t, data = temp |> filter(!co2_outliers))
-temp |> filter(!co2_outliers) |> ggplot(aes(soilp_t, co2_F_o)) + 
-  geom_point(color = 'black') + geom_smooth(method = lm, formula = y ~ x, color = 'black') +
-  theme_light() + 
-  labs(x = 'Soil Temperature (C)', y = 'co2 Flux',
-       subtitle = paste('Linear model => ', round(as.double(model$coefficients[[1]]),3),
-                        'Temp +',round(as.double(model$coefficients[[2]]),3),
-                        '  R^2 =', round(summary(model)$r.squared,3)))
-
-model <- lm(ch4_F_o ~ soilp_t, data = temp |> filter(!ch4_outliers))
-temp |> filter(!ch4_outliers) |> ggplot(aes(soilp_t, ch4_F_o)) + 
-  geom_point(color = 'black') + geom_smooth(method = lm, color = 'black') +
-  theme_light() + 
-  labs(x = 'Soil Temperature (C)', y = 'ch4 Flux',
-       subtitle = paste('Linear model => ', round(as.double(model$coefficients[[1]]),3),
-                        'Temp +',round(as.double(model$coefficients[[2]]),3),
-                        '  R^2 =', round(summary(model)$r.squared,3)))
-
-
 # takes in list of deadband times and gets an r2 and flux for each
-# db_to_dat <- function(df,group,time,gas,db){
-#   results <- tibble(db = db,r2 = NA, flux = NA)
-#   for(dead_band in length(db)){
-#     flux_dat <- ffi_compute_fluxes(df,
-#                                    group_column = group,
-#                                    time_column = time,
-#                                    gas_column = gas,
-#                                    dead_band = db[dead_band])
-#     results$r2[dead_band] <- flux_dat$lin_r.squared
-#     results$flux[dead_band] <- flux_dat$lin_flux.estimate
-#   }
-#   return(results)
-# }
-# 
-# db <- c(0,5,10,20)
-# temp |> 
-#   filter(day(TIMESTAMP) < 8) |> 
-#   group_by(day(TIMESTAMP),ampm,Collar,RepNum,co2_F_o) |> 
-#   reframe(db_to_dat(temp,'co2_F_o','TIMESTAMP','co2',db))
-# 
+db_to_dat <- function(time,gas,db){
+  results <- tibble(db = db,r2 = NA, poly_r2 = NA, flux = NA, hm81 = NA)
+  for(i in seq_along(db)){
+    df <- tibble(time = time, gas = gas, db = db[i])
+    flux_dat <- ffi_compute_fluxes(df,
+                                   group_column = NULL,
+                                   time_column = 'time',
+                                   gas_column = 'gas',
+                                   dead_band = db[i])
+    results$lin_r2[i] <- flux_dat$lin_r.squared
+    results$poly_r2[i] <- flux_dat$poly_r.squared
+    results$lin_flux[i] <- flux_dat$lin_flux.estimate
+    results$hm81_flux[i] <- flux_dat$HM81_flux.estimate
+    results$hm81_r2[i] <- flux_dat$HM81_r.squared
+  }
+  return(results)
+}
+
+db <- c(0,5,10,20)
 
 
+temp |> 
+  # filter(Collar == 8) |> 
+  group_by(day(TIMESTAMP),ampm,Collar,RepNum) |> 
+  reframe(db_to_dat(elapsed_time,co2,db)) |> 
+  rename(day = `day(TIMESTAMP)`) -> db_data
 
-
-
-
-
-# testing this stuff so dont worry about it
-# man_temp <- as.tibble(c(ffi_compute_fluxes(temp,'co2_F_o','TIMESTAMP','co2_umol_m2'),
-#                         select(unique(select(temp, co2_F_o, Collar, Plot, Treatment)), -co2_F_o))) |>
-#   mutate(obs_length = as.numeric(TIMESTAMP_max-TIMESTAMP_min))
-  # mutate(r2_0 = ffi_compute_fluxes(temp,'co2_F_o','TIMESTAMP','co2_umol_m2', 0)$lin_r.squared) |> 
-  # mutate(r2_5 = ffi_compute_fluxes(temp,'co2_F_o','TIMESTAMP','co2_umol_m2', 5)$lin_r.squared) |> 
-  # mutate(r2_10 = ffi_compute_fluxes(temp,'co2_F_o','TIMESTAMP','co2_umol_m2', 10)$lin_r.squared) |> 
-  # mutate(r2_20 = ffi_compute_fluxes(temp,'co2_F_o','TIMESTAMP','co2_umol_m2', 20)$lin_r.squared)
