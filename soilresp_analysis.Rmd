@@ -15,15 +15,6 @@ output:
     toc: true
 ---
 
-```{r todo}
-
-# okay so use temp |> mutate(pred_co2 = co2_C_x + (co2_C_o - co2_C_x)*2.718^(-co2_a*(in here its current time - co2_t_o))) to get a predicted co2 concentration
-```
-
-
-
-
-
 ```{r setup, include=FALSE}
 library(lubridate)
 library(tidyr)
@@ -648,18 +639,8 @@ ggplot(temp_0607_2pm_r1, aes(time_secs, co2)) +
   geom_point(color = "grey") + 
   geom_abline(slope = example_flux$lin_flux.estimate, 
            intercept = mean(temp_0607_2pm_r1$co2[1:2])) +
-  ggtitle("CO2 concentrations plus fitted flux for 2026-06-07 PM collar 2 rep 1 ")
+  ggtitle("CO2 concentrations plus fitted flux for 2026-06-07 PM collar 2 rep 1")
 
-
-# Putting together manual flux table with all important info
-# 
-# man_temp <- as.tibble(c(ffi_compute_fluxes(temp,'co2_F_o','TIMESTAMP','co2_umol_m2'),
-#                         select(unique(select(temp, co2_F_o, Collar, Plot, Treatment)), -co2_F_o))) |>
-#   mutate(obs_length = as.numeric(TIMESTAMP_max-TIMESTAMP_min)) |> 
-#   mutate(r2_0 = ffi_compute_fluxes(temp,'co2_F_o','TIMESTAMP','co2_umol_m2', 0)$lin_r.squared) |> 
-#   mutate(r2_5 = ffi_compute_fluxes(temp,'co2_F_o','TIMESTAMP','co2_umol_m2', 5)$lin_r.squared) |> 
-#   mutate(r2_10 = ffi_compute_fluxes(temp,'co2_F_o','TIMESTAMP','co2_umol_m2', 10)$lin_r.squared) |> 
-#   mutate(r2_20 = ffi_compute_fluxes(temp,'co2_F_o','TIMESTAMP','co2_umol_m2', 20)$lin_r.squared)
 
 ```
 
