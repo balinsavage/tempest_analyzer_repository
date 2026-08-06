@@ -82,7 +82,7 @@ temp <- temp |>
 temp <- temp |> 
   arrange(TIMESTAMP) |>
   group_by(day(TIMESTAMP),ampm,Collar,RepNum) |> 
-  mutate(elapsed_time = as.numeric(TIMESTAMP - min(TIMESTAMP)))
+  mutate(elapsed_time = as.numeric(TIMESTAMP - min(TIMESTAMP))) |> ungroup()
 
   
 ```
@@ -120,6 +120,8 @@ is_outlier <- function(x, THRESHOLD = 3.5) {
 temp <- temp |> mutate(co2_outliers = is_outlier(co2_F_o))
 temp <- temp |> mutate(ch4_outliers = is_outlier(ch4_F_o))
 
+temp |> 
+  mutate(pred_co2 = co2_C_x + (co2_C_o - co2_C_x)*2.718^(-co2_a*(elapsed_time - co2_t_o))) -> temp
 
 ```
 
@@ -200,7 +202,7 @@ temp|>
 
 ## Flux vs VWC
 
-```{r lm flux v vwc, eval = FALSE}
+```{r lm flux v vwc, eval = TRUE}
 
 # Not really outliers but data that is most likely user error
 temp <- temp |> mutate(possible_user_err = (soilp_m < 0.1) & (ch4_F_o > -1))
@@ -319,7 +321,7 @@ temp |> filter(!ch4_outliers & !is.na(select(temp,soilp_m))) |>
 
 ## Flux vs T
 
-```{r lm flux v t, eval = FALSE}
+```{r lm flux v t, eval = TRUE}
 model <- lm(co2_F_o ~ soilp_t, data = temp |> filter(!co2_outliers))
 temp |> filter(!co2_outliers) |> ggplot(aes(soilp_t, co2_F_o)) + 
   geom_point(color = 'black') + geom_smooth(method = lm, formula = y ~ x, color = 'black') +
