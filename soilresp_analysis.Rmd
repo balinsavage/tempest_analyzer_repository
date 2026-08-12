@@ -703,5 +703,5 @@ It looks like the fitted flux value is _decreasing_ as the dead band
 (amount of initial time that is ignored when fitting the flux model)
 increases. Does this make sense? Why?
 
-This makes sense because the first points are the lowest ones. This means that when you exclude them, the difference between the maximum and minimum points decreasing, therefore the 
+This makes sense because the first points are the lowest ones. This means that when you exclude them, the difference between the maximum and minimum points decreasing, therefore the slope is too
 

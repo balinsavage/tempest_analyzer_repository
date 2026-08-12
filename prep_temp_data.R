@@ -8,7 +8,8 @@ library(ggplot2)
 library(readr)
 library(gt)
 library(stringr)
-# library(performance) KENDALL RECOMMENDED THIS YOU SHOULD CHECK IT OUT
+set_theme(theme_bw())
+library(ggbreak)
 
 # Soil probe specs: https://stevenswater.com/products/hydraprobe/
 # IRGA specs: https://www.licor.com/products/trace-gas/LI-7810
@@ -41,6 +42,9 @@ temp <- results |>
 
 # add am/pm column
 temp <- temp |> mutate(ampm = if_else(as.integer(hour(TIMESTAMP))>12,'pm','am'))
+
+# give each unique recording trial its own id
+temp <- temp |> group_by(day(TIMESTAMP),ampm,Collar,RepNum) |> mutate(trial_num = cur_group_id()) |> ungroup()
 
 # prepping data for manual flux calculations
 temp <- temp |> 
@@ -86,16 +90,18 @@ temp <- temp |>
   group_by(day(TIMESTAMP),ampm,Collar,RepNum) |> 
   mutate(elapsed_time = as.numeric(TIMESTAMP - min(TIMESTAMP)))
 
-# Uses an equation from the documentation above to calculate a predicted co2 concentration
+# Uses an equation from the documentation above to calculate a predicted gas concentration
 temp |> 
-  mutate(pred_co2 = co2_C_x + (co2_C_o - co2_C_x)*2.718^(-co2_a*(elapsed_time - co2_t_o))) -> temp
+  mutate(pred_co2 = co2_C_x + (co2_C_o - co2_C_x)*2.718^(-co2_a*(elapsed_time - co2_t_o))) |>
+  mutate(pred_ch4 = ch4_C_x + (ch4_C_o - ch4_C_x)*2.718^(-ch4_a*(elapsed_time - ch4_t_o)))-> temp
 
 # Uses pred_co2 from above to figure out when the co2 and predicted co2 converge
 # Returns a dataframe of times for each measurement trial that can be interpreted as a dynamic dead band 
 
 temp |>
   group_by(ampm, Collar, RepNum, day(TIMESTAMP)) |> 
-  mutate(hyp_db = which.max(abs(co2-pred_co2) < 1)) |> ungroup() -> temp
+  mutate(co2_db = which.max(abs(co2-pred_co2) < 1)) |> 
+  mutate(ch4_db = which.max(abs(ch4-pred_ch4) < 1)) |> ungroup() -> temp
 
 
 # takes in list of deadband times and gets an r2 and flux for each
@@ -141,35 +147,35 @@ ml_to_dat <- function(time_column, gas_column, ml){
     }
   return(results)
 }
+# 
+# ml <- c(45,50,55,60)
+# 
+# temp |>
+#        group_by(day(TIMESTAMP),ampm,Collar,RepNum) |>
+#        reframe(ml_to_dat(elapsed_time,co2,ml)) |>
+#        rename(day = `day(TIMESTAMP)`) |>
+#        ungroup() -> ml_co2
+# 
+# temp |>
+#   group_by(day(TIMESTAMP),ampm,Collar,RepNum) |>
+#   reframe(ml_to_dat(elapsed_time,ch4,ml)) |>
+#   rename(day = `day(TIMESTAMP)`) |>
+#   ungroup() -> ml_ch4
+# 
+# db <- c(0,5,10,15,20,40)
+# 
+# temp |>
+#   group_by(day(TIMESTAMP),ampm,Collar,RepNum) |>
+#   reframe(db_to_dat(elapsed_time,co2,db)) |>
+#   rename(day = `day(TIMESTAMP)`) |>
+#   ungroup() -> db_co2
+# 
+# temp |>
+#   group_by(day(TIMESTAMP),ampm,Collar,RepNum) |>
+#   reframe(db_to_dat(elapsed_time,ch4,db)) |> 
+#   rename(day = `day(TIMESTAMP)`) |>
+#   ungroup() -> db_ch4
 
-ml <- c(30,45,50,55,60)
-
-temp |>
-       group_by(day(TIMESTAMP),ampm,Collar,RepNum) |>
-       reframe(ml_to_dat(elapsed_time,co2,ml)) |>
-       rename(day = `day(TIMESTAMP)`) |>
-       ungroup() -> ml_co2
-
-db <- c(0,5,10,20,40)
-
-temp |>
-  group_by(day(TIMESTAMP),ampm,Collar,RepNum) |>
-  reframe(db_to_dat(elapsed_time,co2,db)) |>
-  rename(day = `day(TIMESTAMP)`) |>
-  ungroup() -> db_co2
-
-find_means <- function(data, group, mean_col){
-  groupings <- 
-  results <- tibble(groupings,means = NA)
-  for(i in seq_along(1:(nrow(groupings)))){
-    data |> 
-      filter(group == as.double(groupings[i,])) |> 
-      select(mean_col) |> as.list() -> x
-    results[i,2] <- mean(x[[1]])
-  }
-  return(groupings)
-  
-}
 find_means <- function(data, group, mean_col) {
   groupings <- unique(select(data,group))
   results <- tibble(groupings, means = NA)
@@ -186,36 +192,74 @@ find_means <- function(data, group, mean_col) {
   return(results)
 }
 
+# Plot showing why hypothetical db came to be blue = pred, red = actual
+temp |> 
+  filter(Collar == 1, RepNum == 1, ampm == 'pm', day(TIMESTAMP) == 7) |>
+  ggplot(aes(x = elapsed_time)) + geom_point(aes(y = co2), color = 'red') + 
+  geom_point(aes(y = pred_co2), color = 'blue') +
+  geom_vline(aes(xintercept = hyp_db), linewidth = 2, linetype = 'dashed') + 
+  labs(x = 'Elapsed Time', y = 'Co2 Concentration') +
+  scale_x_continuous(limits = c(0,60)) +
+  scale_y_continuous(limits = c(440,500)) + 
+  theme_bw(base_size = 20)
 
-# 
-# 
-# temp |>
-#   group_by(day(TIMESTAMP),ampm,Collar,RepNum) |>
-#   reframe(db_to_dat(elapsed_time,ch4,db)) |>
-#   rename(day = `day(TIMESTAMP)`) |>
-#   ungroup() -> db_ch4
-# 
-# WIP PLOTS (or just stuff to talk to ben about really)
-# db_data |>
-#   filter(hm81_r2 < 0.95) |> # Personally believe that if the hm81 r2 was this high then it probably wasn't worth using a linear r2 for that point
-#   ggplot(aes(db,lin_r2, color = hm81_flux)) + geom_boxplot(aes(group = db)) +
-#   # geom_boxplot(aes(group = db)) +
-#   labs(x = 'Dead Band', y = 'Linear Flux Value') +
-#   theme_bw()
-# 
-# db_data |>
-#   filter(hm81_r2 < 0.95) |>
-#   ggplot(aes(db,lin_r2)) +
-#   geom_boxplot(aes(group = db)) +
-#   labs(x = 'Dead Band', y = 'Linear Model R2') +
-#   theme_bw()
-# 
-# temp |>
-#   ggplot(aes(day(TIMESTAMP),hypothetical_deadband)) +
-#   geom_boxplot(aes(group = day(TIMESTAMP)))
-# 
-# db_co2 |>
-#   filter(hm81_r2 < 0.95, lin_flux < 6) |> # didn't even know there were points with a lin_flux of > 6 until I made this plot, something to look into later on maybe?
-#   ggplot(aes(day,lin_flux)) +
-#   geom_boxplot(aes(group = day))
+db_co2 |>
+  filter(hm81_r2 < 0.95) |> # Personally believe that if the hm81 r2 was this high then it probably wasn't worth using a linear r2 for that point
+  ggplot(aes(db,lin_r2, color = hm81_flux)) + geom_boxplot(aes(group = db)) +
+  # geom_boxplot(aes(group = db)) +
+  labs(x = 'Dead Band', y = 'Linear Flux Value') +
+  theme_bw()
 
+db_co2 |>
+  filter(hm81_r2 < 0.95) |>
+  ggplot(aes(db,lin_r2)) +
+  geom_boxplot(aes(group = db)) +
+  labs(x = 'Dead Band', y = 'Linear Model R2') +
+  theme_bw()
+
+temp |>
+  ggplot(aes(day(TIMESTAMP),hypothetical_deadband)) +
+  geom_boxplot(aes(group = day(TIMESTAMP)))
+
+db_co2 |>
+  filter(hm81_r2 < 0.95, lin_flux < 6) |> # didn't even know there were points with a lin_flux of > 6 until I made this plot, something to look into later on maybe?
+  ggplot(aes(day,lin_flux)) +
+  geom_boxplot(aes(group = day))
+               
+db_ghg |> 
+  ggplot(aes(x = db)) + 
+  geom_violin(aes(y = co2_r2, group = db), color = 'blue') + 
+  geom_violin(aes(y = ch4_r2, group = db), alpha = 0.5, color = 'red') + 
+  labs(x = 'Dead Band Duration (s)', y = expression(paste('Linear ', italic("R")^2 , ' value'))) + 
+  theme_bw(base_size = 20) + 
+  scale_x_break(c(22.5,37.5), expand = FALSE, ticklabels = 40)
+
+ml_ghg |> 
+  ggplot(aes(x = ml)) + 
+  geom_violin(aes(y = co2_r2, group = ml), color = 'blue') + 
+  geom_violin(aes(y = ch4_r2, group = ml), alpha = 0.5, color = 'red') + 
+  labs(x = 'Measurement Length (s)', y = expression(paste('Linear ', italic("R")^2 , ' value'))) + 
+  theme_bw(base_size = 20)
+
+temp |> mutate(co2_hyp_r2 = NA, ch4_hyp_r2 = NA) -> temp
+df <- tibble()
+df2 <- tibble()
+for(i in 1 : (nrow(unique(select(temp, trial_num))) + 1) ){
+  temp |> 
+    filter(trial_num == i) |>
+      mutate(co2_hyp_r2 = as_tibble(ffi_compute_fluxes(data = temp |>
+                                       filter(trial_num == i),
+                                       group_column = NULL,
+                                       time_column = 'elapsed_time',
+                                       gas_column = 'co2',
+                                       dead_band = 'co2_db'))$lin_r.squared) |> 
+    mutate(ch4_hyp_r2 = as_tibble(ffi_compute_fluxes(data = temp |>
+                                                       filter(trial_num == i),
+                                                     group_column = NULL,
+                                                     time_column = 'elapsed_time',
+                                                     gas_column = 'ch4',
+                                                     dead_band = 'ch4_db'))$lin_r.squared) -> df
+bind_rows(df2,df) -> df2
+}
+temp <- df2
+rm(df,df2)
