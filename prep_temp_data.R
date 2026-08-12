@@ -197,7 +197,8 @@ temp |>
   filter(Collar == 1, RepNum == 1, ampm == 'pm', day(TIMESTAMP) == 7) |>
   ggplot(aes(x = elapsed_time)) + geom_point(aes(y = co2), color = 'red') + 
   geom_point(aes(y = pred_co2), color = 'blue') +
-  geom_vline(aes(xintercept = hyp_db), linewidth = 2, linetype = 'dashed') + 
+  geom_vline(aes(xintercept = co2_db), linewidth = 2, linetype = 'dashed') + 
+  geom_vline(aes(xintercept = 60), linewidth = 2, linetype = 'dotted') + 
   labs(x = 'Elapsed Time', y = 'Co2 Concentration') +
   scale_x_continuous(limits = c(0,60)) +
   scale_y_continuous(limits = c(440,500)) + 
@@ -229,15 +230,19 @@ db_co2 |>
 db_ghg |> 
   ggplot(aes(x = db)) + 
   geom_violin(aes(y = co2_r2, group = db), color = 'blue') + 
+  stat_summary(aes(y = co2_r2), color = 'blue', fun = 'mean', geom = 'crossbar', size = 1) +
   geom_violin(aes(y = ch4_r2, group = db), alpha = 0.5, color = 'red') + 
+  stat_summary(aes(y = ch4_r2), color = 'red', fun = 'mean', geom = 'crossbar', size = 1) +
   labs(x = 'Dead Band Duration (s)', y = expression(paste('Linear ', italic("R")^2 , ' value'))) + 
   theme_bw(base_size = 20) + 
   scale_x_break(c(22.5,37.5), expand = FALSE, ticklabels = 40)
 
 ml_ghg |> 
   ggplot(aes(x = ml)) + 
-  geom_violin(aes(y = co2_r2, group = ml), color = 'blue') + 
+  geom_violin(aes(y = co2_r2, group = ml), color = 'blue') +
+  stat_summary(aes(y = co2_r2), color = 'blue', fun = 'mean', geom = 'crossbar', size = 1) +
   geom_violin(aes(y = ch4_r2, group = ml), alpha = 0.5, color = 'red') + 
+  stat_summary(aes(y = ch4_r2), color = 'red', fun = 'mean', geom = 'crossbar', size = 1) +
   labs(x = 'Measurement Length (s)', y = expression(paste('Linear ', italic("R")^2 , ' value'))) + 
   theme_bw(base_size = 20)
 
@@ -263,3 +268,42 @@ bind_rows(df2,df) -> df2
 }
 temp <- df2
 rm(df,df2)
+polygon <- data.frame(x = c(19.5,20.5), y = c(1,1.05))
+temp |> ggplot(aes(x = DeadBand)) + 
+  geom_violin(aes(y = co2_hyp_r2, group = DeadBand), color = 'blue') + 
+  geom_violin(aes(y = ch4_hyp_r2, group = DeadBand), alpha = 0.5, color = 'red') +
+  labs(y = expression(paste('Linear ', italic("R")^2 , ' value'))) + 
+  theme_bw(base_size = 20) +
+  stat_summary(aes(y = co2_hyp_r2), color = 'blue', fun = 'mean', geom = 'crossbar') +
+  stat_summary(aes(y = ch4_hyp_r2), color = 'red', fun = 'mean', geom = 'crossbar') +
+  theme(axis.title.x=element_blank(),
+           axis.text.x=element_blank(),
+           axis.ticks.x=element_blank())
+
+model <- lm(ch4_slope ~ log(soilp_m), data = temp |> filter(!ch4_outliers))
+model_exclude <- lm(ch4_slope ~ log(soilp_m), data = temp |> 
+                      filter(!ch4_outliers & !possible_user_err))
+
+
+temp <- temp |> mutate(possible_user_err = (soilp_m < 0.1) & (ch4_F_o > -1))
+
+temp |> filter(!ch4_outliers, !is.na(soilp_m)) |>
+  ggplot(aes(soilp_m,ch4_slope)) + 
+  geom_point(aes(color = possible_user_err)) + 
+  labs(x = 'Soil Moisture' ,
+       y = 'Methane Flux',
+       color = 'User error',
+       title = 'Methane flux vs Soil Moisture',
+       subtitle = paste('Linear model (including err) => ',
+                        round(as.double(model$coefficients[[1]]),3),
+                        'ln(Moisture) +',round(as.double(model$coefficients[[2]]),3),
+                        '  R^2 =', round(summary(model)$r.squared,3),
+                        '\n', 'Linear model (excluding err) => ',
+                        round(as.double(model_exclude$coefficients[[1]]),3),
+                        'ln(Moisture) +',round(as.double(model_exclude$coefficients[[2]]),3),
+                        '  R^2 =', round(summary(model_exclude)$r.squared,3))) +
+  theme(plot.subtitle = element_text(face = 'italic')) +
+  geom_smooth(method = lm, formula = y ~ log(x),linewidth = 1.5, color = 'purple') +
+  geom_smooth(data = temp |> filter(!possible_user_err & soilp_m > 0),
+              method = lm, formula = y ~ log(x),linewidth = 1.5, color = 'red') +
+  theme_bw(base_size = 15)  

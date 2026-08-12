@@ -236,12 +236,12 @@ temp |> filter(!co2_outliers) |>
 # Soil moisture vs Methane Flux producing logarithmic relationship 
 #(R^2 of 0.48 when you do not exclude modified z-score outliers)
 
-model <- lm(ch4_F_o ~ log(soilp_m), data = temp |> filter(!ch4_outliers))
-model_exclude <- lm(ch4_F_o ~ log(soilp_m), data = temp |> 
+model <- lm(ch4_slope ~ log(soilp_m), data = temp |> filter(!ch4_outliers))
+model_exclude <- lm(ch4_slope ~ log(soilp_m), data = temp |> 
                       filter(!ch4_outliers & !possible_user_err))
 
 temp |> filter(!ch4_outliers) |>
-  ggplot(aes(soilp_m,ch4_F_o)) + 
+  ggplot(aes(soilp_m,ch4_slope)) + 
   geom_point(aes(color = possible_user_err)) + 
   labs(x = 'Soil Moisture' ,
        y = 'Methane Flux',
