@@ -130,7 +130,7 @@ temp |>
 ```{r gt table, message = FALSE}
 
 # I know this isn't super critical but I would like to keep it 
-# (bc it makes it easy to comprehend the 56 col data frame)
+# (bc it makes it easy to comprehend the 60 col data frame)
 temp |> 
   mutate(across(where(is.numeric)), round(across(where(is.numeric)),3)) |>
   select(starts_with('soilp'),ends_with('F_o'),Collar,Plot,Treatment,TIMESTAMP) |>
@@ -264,9 +264,6 @@ temp |> filter(!ch4_outliers) |>
 
 # for the sake of simplicity, I just excluded possible user err points entirely
 # in the linear model (red in the plot)
-
-# want to figure out wat of including label with r2 values in the plot itself
-# something to talk to ben about i guess
 
 model_control <- lm(co2_F_o ~ soilp_m, data = temp |>
                       filter(!co2_outliers & Plot == 'Control' & !possible_user_err))
@@ -593,14 +590,6 @@ temp |>
   reframe(db_to_dat(elapsed_time,co2,db)) -> db_data
 
 
-```
-
-# 4: Manual Flux Calculation Data Preparation + Overview
-
-```{r man flux}
-# prepping data for flux calculations
-
-  
 ```
 
 ## Ben's example code
