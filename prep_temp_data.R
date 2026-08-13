@@ -156,25 +156,25 @@ ml_to_dat <- function(time_column, gas_column, ml){
 
 
 # Setting up two tables holding all of the important ffi_cf info with respect to each of the measurement lengths in the list
-
-
-ml <- c(45,50,55,60)
-
-temp |>
-    group_by(day(TIMESTAMP),ampm,Collar,RepNum) |>
-    reframe(ml_to_dat(elapsed_time,co2,ml)) |>
-    rename(day = `day(TIMESTAMP)`) |>
-    ungroup() -> ml_co2
-
-temp |>
-  group_by(day(TIMESTAMP),ampm,Collar,RepNum) |>
-  reframe(ml_to_dat(elapsed_time,ch4,ml)) |>
-  rename(day = `day(TIMESTAMP)`) |>
-  ungroup() -> ml_ch4
+# 
+# 
+# ml <- c(45,50,55,60)
+# 
+# temp |>
+#     group_by(day(TIMESTAMP),ampm,Collar,RepNum) |>
+#     reframe(ml_to_dat(elapsed_time,co2,ml)) |>
+#     rename(day = `day(TIMESTAMP)`) |>
+#     ungroup() -> ml_co2
+# 
+# temp |>
+#   group_by(day(TIMESTAMP),ampm,Collar,RepNum) |>
+#   reframe(ml_to_dat(elapsed_time,ch4,ml)) |>
+#   rename(day = `day(TIMESTAMP)`) |>
+#   ungroup() -> ml_ch4
 
 # Setting up two tables holding all of the important ffi_cf info with respect to each of the deadbands in the list
 
-db <- c(0,5,10,15,20,40)
+db <- c(0,10,40)
 
 temp |>
   group_by(day(TIMESTAMP),ampm,Collar,RepNum) |>
@@ -187,7 +187,10 @@ temp |>
   reframe(db_to_dat(elapsed_time,ch4,db)) |>
   rename(day = `day(TIMESTAMP)`) |>
   ungroup() -> db_ch4
-
+# 
+# db_ghg <- tibble(
+#   select(db_co2, )
+# )
 
 # Function that was temporarily used to display mean flux over time
 find_means <- function(data, group, mean_col) {
